@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -34,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -317,6 +320,7 @@ fun FormatPickerSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CarouselMultiSelectSection(
     media: MediaProbeResult,
@@ -324,6 +328,12 @@ private fun CarouselMultiSelectSection(
 ) {
     val allIndices = remember(media.url, media.carouselItems.size) {
         media.carouselItems.map { it.index }.toSet()
+    }
+    val videoIndices = remember(media.url, media.carouselItems.size) {
+        media.carouselItems.filter { !it.isImage }.map { it.index }.toSet()
+    }
+    val photoIndices = remember(media.url, media.carouselItems.size) {
+        media.carouselItems.filter { it.isImage }.map { it.index }.toSet()
     }
     var selectedIndices by remember(media.url, media.carouselItems.size) {
         mutableStateOf(allIndices)
@@ -348,6 +358,29 @@ private fun CarouselMultiSelectSection(
             }
         ) {
             Text(if (allSelected) "取消全選" else "全選")
+        }
+    }
+
+    if (videoIndices.isNotEmpty() && photoIndices.isNotEmpty()) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(bottom = 6.dp)
+        ) {
+            FilterChip(
+                selected = selectedIndices == allIndices,
+                onClick = { selectedIndices = allIndices },
+                label = { Text("全部 (${allIndices.size})") }
+            )
+            FilterChip(
+                selected = selectedIndices == videoIndices,
+                onClick = { selectedIndices = videoIndices },
+                label = { Text("只選影片 (${videoIndices.size})") }
+            )
+            FilterChip(
+                selected = selectedIndices == photoIndices,
+                onClick = { selectedIndices = photoIndices },
+                label = { Text("只選照片 (${photoIndices.size})") }
+            )
         }
     }
 

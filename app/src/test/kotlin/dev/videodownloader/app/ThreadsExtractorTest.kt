@@ -172,4 +172,49 @@ class ThreadsExtractorTest {
         assertEquals("indices:0,2,4", encoded)
         assertEquals(setOf(0, 2, 4), ThreadsExtractor.parseSelectedIndices(encoded))
     }
+
+    @Test
+    fun parseInstagramApiJson_parsesGraphQlMixedSidecarCarousel() {
+        val gqlJson = """
+            {
+              "data": {
+                "xdt_shortcode_media": {
+                  "shortcode": "DgfHuhxzeZj",
+                  "display_url": "https://cdn.example.com/cover.jpg",
+                  "owner": {"username": "fallingin_fall"},
+                  "edge_media_to_caption": {
+                    "edges": [{"node": {"text": "IG 14 張混合貼文"}}]
+                  },
+                  "edge_sidecar_to_children": {
+                    "edges": [
+                      {"node": {"is_video": false, "display_url": "https://cdn.example.com/pic1.jpg"}},
+                      {"node": {"is_video": true, "display_url": "https://cdn.example.com/vid2_thumb.jpg", "video_url": "https://cdn.example.com/vid2.mp4"}},
+                      {"node": {"is_video": false, "display_url": "https://cdn.example.com/pic3.jpg"}}
+                    ]
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val parsed = ThreadsExtractor.parseInstagramApiJson(
+            jsonText = gqlJson,
+            originalUrl = "https://www.instagram.com/p/DgfHuhxzeZj/"
+        )
+
+        assertNotNull(parsed)
+        assertEquals("fallingin_fall", parsed!!.uploader)
+        assertEquals(MediaCategory.MIXED, parsed.mediaCategory)
+        assertEquals(2, parsed.photoCount)
+        assertEquals(1, parsed.videoCount)
+        assertEquals(
+            listOf(
+                "https://cdn.example.com/pic1.jpg",
+                "https://cdn.example.com/vid2.mp4",
+                "https://cdn.example.com/pic3.jpg"
+            ),
+            parsed.mediaItems.map { it.url }
+        )
+        org.junit.Assert.assertTrue(ThreadsExtractor.instagramShortcodeToMediaId("DgfHuhxzeZj") > 0L)
+    }
 }

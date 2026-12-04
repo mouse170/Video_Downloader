@@ -16,6 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -148,7 +149,34 @@ class ThreadsExtractor(
             null
         }
 
+        // Instagram dedicated API + GraphQL tier (returns complete multi-photo / mixed carousels)
+        if (platform == Platform.INSTAGRAM && !shortcode.isNullOrBlank()) {
+            // Tier 1: Instagram v1 media info API (works best with logged-in Cookie)
+            if (!cookieHeader.isNullOrBlank()) {
+                val mediaId = instagramShortcodeToMediaId(shortcode)
+                if (mediaId > 0L) {
+                    val v1Post = runCatching {
+                        fetchInstagramV1MediaInfo(mediaId, url, cookieHeader, videoOnly = isReel)
+                    }.getOrNull()
+                    if (v1Post != null && v1Post.mediaItems.isNotEmpty()) {
+                        return@withContext v1Post
+                    }
+                }
+            }
+
+            // Tier 2: Instagram web GraphQL xdt_shortcode_media (works both logged-in and public)
+            val gqlPost = runCatching {
+                fetchInstagramGraphQl(shortcode, url, cookieHeader, videoOnly = isReel)
+            }.getOrNull()
+            if (gqlPost != null && gqlPost.mediaItems.isNotEmpty()) {
+                return@withContext gqlPost
+            }
+        }
+
         val candidateUrls = buildList {
+            if (platform == Platform.INSTAGRAM && !shortcode.isNullOrBlank()) {
+                add("https://www.instagram.com/p/$shortcode/embed/captioned/")
+            }
             add(cleanUrl)
             buildEmbedUrl(cleanUrl)?.let { add(it) }
             if (cleanUrl.contains("threads.com")) {
@@ -191,6 +219,59 @@ class ThreadsExtractor(
         throw IOException(
             lastError ?: "無法從此 ${platform.displayName} 連結解析到$mediaNoun，請確認貼文為公開或於設定頁登入 Cookie 後重試。"
         )
+    }
+
+    private fun fetchInstagramV1MediaInfo(
+        mediaId: Long,
+        originalUrl: String,
+        cookieHeader: String,
+        videoOnly: Boolean
+    ): ThreadsResolvedPost? {
+        val request = Request.Builder()
+            .url("https://i.instagram.com/api/v1/media/$mediaId/info/")
+            .header("User-Agent", DESKTOP_USER_AGENT)
+            .header("X-IG-App-ID", IG_WEB_APP_ID)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Accept", "*/*")
+            .header("Referer", "https://www.instagram.com/")
+            .header("Cookie", cookieHeader)
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body?.string().orEmpty()
+            if (body.isBlank()) return null
+            return parseInstagramApiJson(body, originalUrl, videoOnly)
+        }
+    }
+
+    private fun fetchInstagramGraphQl(
+        shortcode: String,
+        originalUrl: String,
+        cookieHeader: String?,
+        videoOnly: Boolean
+    ): ThreadsResolvedPost? {
+        val variables = URLEncoder.encode("""{"shortcode":"$shortcode"}""", "UTF-8")
+        val endpoint = "https://www.instagram.com/graphql/query/?doc_id=$IG_SHORTCODE_DOC_ID&variables=$variables"
+
+        val builder = Request.Builder()
+            .url(endpoint)
+            .header("User-Agent", DESKTOP_USER_AGENT)
+            .header("X-IG-App-ID", IG_WEB_APP_ID)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Accept", "*/*")
+            .header("Referer", "https://www.instagram.com/p/$shortcode/")
+
+        if (!cookieHeader.isNullOrBlank()) {
+            builder.header("Cookie", cookieHeader)
+        }
+
+        client.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body?.string().orEmpty()
+            if (body.isBlank()) return null
+            return parseInstagramApiJson(body, originalUrl, videoOnly)
+        }
     }
 
     suspend fun downloadMedia(
@@ -351,6 +432,11 @@ class ThreadsExtractor(
         const val FORMAT_PHOTOS_ONLY = "meta_photos_only"
         const val FORMAT_INDICES_PREFIX = "indices:"
 
+        private const val IG_WEB_APP_ID = "936619743392459"
+        private const val IG_SHORTCODE_DOC_ID = "8845758582119845"
+        private const val IG_SHORTCODE_ALPHABET =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
@@ -359,6 +445,14 @@ class ThreadsExtractor(
         private val jsonScriptRegex = Regex(
             """<script[^>]*type=["']application/json["'][^>]*>(.*?)</script>""",
             setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+        )
+        private val gqlDataRegex = Regex(
+            """"gql_data"\s*:\s*(\{.*?\})\s*,\s*"has_public_story"""",
+            setOf(RegexOption.DOT_MATCHES_ALL)
+        )
+        private val contextJsonRegex = Regex(
+            """contextJSON"\s*:\s*"((?:\\.|[^"\\])*)"""",
+            setOf(RegexOption.DOT_MATCHES_ALL)
         )
         private val videoTagSrcRegex = Regex(
             """<(?:video|source)[^>]+src=["'](https?://[^"']+)["']""",
@@ -376,6 +470,16 @@ class ThreadsExtractor(
             """<meta[^>]+property=["']og:image["'][^>]+content=["'](https?://[^"']+)["']""",
             RegexOption.IGNORE_CASE
         )
+
+        fun instagramShortcodeToMediaId(shortcode: String): Long {
+            var id = 0L
+            for (ch in shortcode) {
+                val idx = IG_SHORTCODE_ALPHABET.indexOf(ch)
+                if (idx < 0) return -1L
+                id = id * 64L + idx
+            }
+            return id
+        }
 
         fun encodeSelectedIndices(indices: Set<Int>): String {
             return FORMAT_INDICES_PREFIX + indices.sorted().joinToString(",")
@@ -398,8 +502,106 @@ class ThreadsExtractor(
         }
 
         fun buildEmbedUrl(cleanUrl: String): String? {
-            if (cleanUrl.endsWith("/embed")) return cleanUrl
+            if (cleanUrl.endsWith("/embed") || cleanUrl.endsWith("/embed/captioned")) return cleanUrl
             return if (shortcodeRegex.containsMatchIn(cleanUrl)) "$cleanUrl/embed" else null
+        }
+
+        fun parseInstagramApiJson(
+            jsonText: String,
+            originalUrl: String,
+            videoOnly: Boolean = false
+        ): ThreadsResolvedPost? {
+            val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
+
+            // 1. REST v1 format: { "items": [ { ... } ] }
+            val v1Item = root.optJSONArray("items")?.optJSONObject(0)
+            if (v1Item != null) {
+                val rawItems = extractMediaItemsFromPost(v1Item)
+                val filtered = if (videoOnly) rawItems.filter { !it.isImage } else rawItems
+                if (filtered.isNotEmpty()) {
+                    val caption = v1Item.optJSONObject("caption")?.optString("text", "")?.trim()?.takeIf { it.isNotBlank() }
+                    val user = v1Item.optJSONObject("user")?.optString("username", "")?.takeIf { it.isNotBlank() }
+                    val thumb = pickBestImageUrl(v1Item.optJSONObject("image_versions2"))
+                        ?: filtered.firstOrNull()?.thumbnailUrl
+                    return ThreadsResolvedPost(
+                        sourceUrl = originalUrl,
+                        platform = Platform.INSTAGRAM,
+                        title = caption ?: user?.let { "@$it Instagram 貼文" } ?: "Instagram 媒體",
+                        uploader = user,
+                        thumbnailUrl = thumb,
+                        mediaItems = filtered
+                    )
+                }
+            }
+
+            // 2. GraphQL format: { "data": { "xdt_shortcode_media": { ... } } } or { "shortcode_media": { ... } }
+            val gqlMedia = root.optJSONObject("data")?.optJSONObject("xdt_shortcode_media")
+                ?: root.optJSONObject("data")?.optJSONObject("shortcode_media")
+                ?: root.optJSONObject("shortcode_media")
+            if (gqlMedia != null) {
+                return parseGraphQlMediaObject(gqlMedia, originalUrl, videoOnly)
+            }
+
+            return null
+        }
+
+        private fun parseGraphQlMediaObject(
+            media: JSONObject,
+            originalUrl: String,
+            videoOnly: Boolean
+        ): ThreadsResolvedPost? {
+            val items = mutableListOf<ResolvedMediaItem>()
+            val seen = mutableSetOf<String>()
+
+            val edges = media.optJSONObject("edge_sidecar_to_children")?.optJSONArray("edges")
+            if (edges != null && edges.length() > 0) {
+                for (i in 0 until edges.length()) {
+                    val node = edges.optJSONObject(i)?.optJSONObject("node") ?: continue
+                    val isVideo = node.optBoolean("is_video", false)
+                    val displayUrl = node.optString("display_url", "").trim().takeIf { it.isNotBlank() }
+                    val videoUrl = node.optString("video_url", "").trim().takeIf { it.isNotBlank() }
+
+                    if (isVideo && videoUrl != null && seen.add(videoUrl)) {
+                        items.add(ResolvedMediaItem(url = videoUrl, thumbnailUrl = displayUrl, isImage = false))
+                    } else if (!isVideo && displayUrl != null && seen.add(displayUrl)) {
+                        items.add(ResolvedMediaItem(url = displayUrl, thumbnailUrl = displayUrl, isImage = true))
+                    }
+                }
+            }
+
+            if (items.isEmpty()) {
+                val isVideo = media.optBoolean("is_video", false)
+                val displayUrl = media.optString("display_url", "").trim().takeIf { it.isNotBlank() }
+                val videoUrl = media.optString("video_url", "").trim().takeIf { it.isNotBlank() }
+                if (isVideo && videoUrl != null) {
+                    items.add(ResolvedMediaItem(url = videoUrl, thumbnailUrl = displayUrl, isImage = false))
+                } else if (displayUrl != null) {
+                    items.add(ResolvedMediaItem(url = displayUrl, thumbnailUrl = displayUrl, isImage = true))
+                }
+            }
+
+            val filtered = if (videoOnly) items.filter { !it.isImage } else items
+            if (filtered.isEmpty()) return null
+
+            val caption = media.optJSONObject("edge_media_to_caption")
+                ?.optJSONArray("edges")
+                ?.optJSONObject(0)
+                ?.optJSONObject("node")
+                ?.optString("text", "")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+            val username = media.optJSONObject("owner")?.optString("username", "")?.takeIf { it.isNotBlank() }
+            val thumb = media.optString("display_url", "").trim().takeIf { it.isNotBlank() }
+                ?: filtered.firstOrNull()?.thumbnailUrl
+
+            return ThreadsResolvedPost(
+                sourceUrl = originalUrl,
+                platform = Platform.INSTAGRAM,
+                title = caption ?: username?.let { "@$it Instagram 貼文" } ?: "Instagram 媒體",
+                uploader = username,
+                thumbnailUrl = thumb,
+                mediaItems = filtered
+            )
         }
 
         fun parseThreadsHtml(
@@ -415,6 +617,23 @@ class ThreadsExtractor(
             platform: Platform,
             videoOnly: Boolean = false
         ): ThreadsResolvedPost? {
+            // 0. Check Instagram /embed/captioned/ contextJSON or gql_data first
+            if (platform == Platform.INSTAGRAM) {
+                contextJsonRegex.find(html)?.groupValues?.getOrNull(1)?.let { escaped ->
+                    val unescaped = unescapeJsString(escaped)
+                    val ctxObj = runCatching { JSONObject(unescaped) }.getOrNull()
+                    val gqlData = ctxObj?.optJSONObject("gql_data")
+                    if (gqlData != null) {
+                        val parsed = parseInstagramApiJson(gqlData.toString(), originalUrl, videoOnly)
+                        if (parsed != null && parsed.mediaItems.isNotEmpty()) return parsed
+                    }
+                }
+                gqlDataRegex.find(html)?.groupValues?.getOrNull(1)?.let { rawGql ->
+                    val parsed = parseInstagramApiJson(rawGql, originalUrl, videoOnly)
+                    if (parsed != null && parsed.mediaItems.isNotEmpty()) return parsed
+                }
+            }
+
             val handleFromUrl = extractHandle(originalUrl)
             val fallbackTitle = ogTitleRegex.find(html)?.groupValues?.getOrNull(1)
                 ?.let { unescapeHtml(it) }
@@ -429,8 +648,21 @@ class ThreadsExtractor(
 
             for (match in jsonScriptRegex.findAll(html)) {
                 val jsonText = match.groupValues[1]
-                if (!jsonText.contains("video_versions") && !jsonText.contains("image_versions2")) continue
+                if (!jsonText.contains("video_versions") &&
+                    !jsonText.contains("image_versions2") &&
+                    !jsonText.contains("edge_sidecar_to_children")
+                ) continue
                 val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: continue
+
+                // Check if GraphQL shortcode_media is nested inside script JSON
+                if (jsonText.contains("edge_sidecar_to_children")) {
+                    val gqlCandidate = findFirstObjectWithKey(root, "edge_sidecar_to_children")
+                    if (gqlCandidate != null) {
+                        val parsedGql = parseGraphQlMediaObject(gqlCandidate, originalUrl, videoOnly)
+                        if (parsedGql != null && parsedGql.mediaItems.isNotEmpty()) return parsedGql
+                    }
+                }
+
                 val candidates = mutableListOf<JSONObject>()
                 collectPostObjects(root, candidates)
 
@@ -514,6 +746,26 @@ class ThreadsExtractor(
                 )
             }
 
+            return null
+        }
+
+        private fun findFirstObjectWithKey(node: Any?, key: String): JSONObject? {
+            when (node) {
+                is JSONObject -> {
+                    if (node.has(key)) return node
+                    val keys = node.keys()
+                    while (keys.hasNext()) {
+                        val found = findFirstObjectWithKey(node.opt(keys.next()), key)
+                        if (found != null) return found
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until node.length()) {
+                        val found = findFirstObjectWithKey(node.opt(i), key)
+                        if (found != null) return found
+                    }
+                }
+            }
             return null
         }
 
@@ -615,6 +867,14 @@ class ThreadsExtractor(
                 }
             }
             return bestUrl
+        }
+
+        private fun unescapeJsString(raw: String): String {
+            return raw
+                .replace("\\\\", "\\")
+                .replace("\\\"", "\"")
+                .replace("\\/", "/")
+                .replace("\\u0026", "&")
         }
 
         private fun unescapeHtml(raw: String): String {
