@@ -51,8 +51,13 @@ class ThreadsExtractor(
     private val client = OkHttpClient.Builder()
         .followRedirects(true)
         .followSslRedirects(true)
-        .connectTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
+        .build()
+
+    private val probeClient = client.newBuilder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
         .build()
 
     private val activeCalls = ConcurrentHashMap<String, Call>()
@@ -151,25 +156,59 @@ class ThreadsExtractor(
 
         // Instagram dedicated API + GraphQL tier (returns complete multi-photo / mixed carousels)
         if (platform == Platform.INSTAGRAM && !shortcode.isNullOrBlank()) {
-            // Tier 1: Instagram v1 media info API (works best with logged-in Cookie)
-            if (!cookieHeader.isNullOrBlank()) {
-                val mediaId = instagramShortcodeToMediaId(shortcode)
-                if (mediaId > 0L) {
-                    val v1Post = runCatching {
-                        fetchInstagramV1MediaInfo(mediaId, url, cookieHeader, videoOnly = isReel)
+            val csrfToken = extractCookieValue(cookieHeader, "csrftoken")
+            val hasSession = !extractCookieValue(cookieHeader, "sessionid").isNullOrBlank()
+            val mediaId = instagramShortcodeToMediaId(shortcode)
+
+            if (hasSession && !cookieHeader.isNullOrBlank()) {
+                val authEndpoints = buildList {
+                    if (mediaId > 0L) {
+                        add("https://www.instagram.com/api/v1/media/$mediaId/info/")
+                        add("https://i.instagram.com/api/v1/media/$mediaId/info/")
+                    }
+                    add("https://www.instagram.com/p/$shortcode/?__a=1&__d=dis")
+                    val vars = URLEncoder.encode("""{"shortcode":"$shortcode"}""", "UTF-8")
+                    add("https://www.instagram.com/graphql/query/?query_hash=$IG_LEGACY_QUERY_HASH&variables=$vars")
+                }
+
+                for (endpoint in authEndpoints) {
+                    val parsed = runCatching {
+                        fetchInstagramJsonEndpoint(
+                            endpoint = endpoint,
+                            shortcode = shortcode,
+                            originalUrl = url,
+                            cookieHeader = cookieHeader,
+                            csrfToken = csrfToken,
+                            videoOnly = isReel
+                        )
                     }.getOrNull()
-                    if (v1Post != null && v1Post.mediaItems.isNotEmpty()) {
-                        return@withContext v1Post
+                    if (parsed != null && parsed.mediaItems.isNotEmpty()) {
+                        return@withContext parsed
                     }
                 }
             }
 
-            // Tier 2: Instagram web GraphQL xdt_shortcode_media (works both logged-in and public)
-            val gqlPost = runCatching {
-                fetchInstagramGraphQl(shortcode, url, cookieHeader, videoOnly = isReel)
-            }.getOrNull()
+            // Try public GraphQL query_hash & doc_id (may return 401 when unauthenticated)
+            val gqlAttempt = runCatching {
+                fetchInstagramGraphQl(shortcode, url, cookieHeader, csrfToken, videoOnly = isReel)
+            }
+            val gqlPost = gqlAttempt.getOrNull()
             if (gqlPost != null && gqlPost.mediaItems.isNotEmpty()) {
                 return@withContext gqlPost
+            }
+
+            // If no Instagram session cookie is present, check embed once quickly; otherwise report clear 401/login hint
+            if (!hasSession) {
+                val embedHtml = runCatching {
+                    fetchHtml("https://www.instagram.com/p/$shortcode/embed/captioned/", cookieHeader)
+                }.getOrNull()
+                if (!embedHtml.isNullOrBlank()) {
+                    val embedParsed = parseMetaHtml(embedHtml, shortcode, url, platform, videoOnly = isReel)
+                    if (embedParsed != null && embedParsed.mediaItems.isNotEmpty()) {
+                        return@withContext embedParsed
+                    }
+                }
+                throw IOException("Instagram 限制未登入存取此貼文（HTTP 401），請先點「前往登入 Cookie」登入 Instagram 後重試（login required）。")
             }
         }
 
@@ -221,26 +260,31 @@ class ThreadsExtractor(
         )
     }
 
-    private fun fetchInstagramV1MediaInfo(
-        mediaId: Long,
+    private fun fetchInstagramJsonEndpoint(
+        endpoint: String,
+        shortcode: String,
         originalUrl: String,
         cookieHeader: String,
+        csrfToken: String?,
         videoOnly: Boolean
     ): ThreadsResolvedPost? {
-        val request = Request.Builder()
-            .url("https://i.instagram.com/api/v1/media/$mediaId/info/")
+        val builder = Request.Builder()
+            .url(endpoint)
             .header("User-Agent", DESKTOP_USER_AGENT)
             .header("X-IG-App-ID", IG_WEB_APP_ID)
             .header("X-Requested-With", "XMLHttpRequest")
             .header("Accept", "*/*")
-            .header("Referer", "https://www.instagram.com/")
+            .header("Referer", "https://www.instagram.com/p/$shortcode/")
             .header("Cookie", cookieHeader)
-            .build()
 
-        client.newCall(request).execute().use { response ->
+        if (!csrfToken.isNullOrBlank()) {
+            builder.header("X-CSRFToken", csrfToken)
+        }
+
+        probeClient.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) return null
             val body = response.body?.string().orEmpty()
-            if (body.isBlank()) return null
+            if (body.isBlank() || body.trimStart().startsWith("<")) return null
             return parseInstagramApiJson(body, originalUrl, videoOnly)
         }
     }
@@ -249,10 +293,11 @@ class ThreadsExtractor(
         shortcode: String,
         originalUrl: String,
         cookieHeader: String?,
+        csrfToken: String?,
         videoOnly: Boolean
     ): ThreadsResolvedPost? {
         val variables = URLEncoder.encode("""{"shortcode":"$shortcode"}""", "UTF-8")
-        val endpoint = "https://www.instagram.com/graphql/query/?doc_id=$IG_SHORTCODE_DOC_ID&variables=$variables"
+        val endpoint = "https://www.instagram.com/graphql/query/?query_hash=$IG_LEGACY_QUERY_HASH&variables=$variables"
 
         val builder = Request.Builder()
             .url(endpoint)
@@ -265,11 +310,14 @@ class ThreadsExtractor(
         if (!cookieHeader.isNullOrBlank()) {
             builder.header("Cookie", cookieHeader)
         }
+        if (!csrfToken.isNullOrBlank()) {
+            builder.header("X-CSRFToken", csrfToken)
+        }
 
-        client.newCall(builder.build()).execute().use { response ->
+        probeClient.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) return null
             val body = response.body?.string().orEmpty()
-            if (body.isBlank()) return null
+            if (body.isBlank() || body.trimStart().startsWith("<")) return null
             return parseInstagramApiJson(body, originalUrl, videoOnly)
         }
     }
@@ -400,7 +448,7 @@ class ThreadsExtractor(
             builder.header("Cookie", cookieHeader)
         }
 
-        client.newCall(builder.build()).execute().use { response ->
+        probeClient.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException("頁面請求失敗（HTTP ${response.code}）")
             }
@@ -433,9 +481,19 @@ class ThreadsExtractor(
         const val FORMAT_INDICES_PREFIX = "indices:"
 
         private const val IG_WEB_APP_ID = "936619743392459"
-        private const val IG_SHORTCODE_DOC_ID = "8845758582119845"
+        private const val IG_LEGACY_QUERY_HASH = "b3055c01b4b222b8a47dc12b090e4e64"
         private const val IG_SHORTCODE_ALPHABET =
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+        fun extractCookieValue(cookieHeader: String?, name: String): String? {
+            if (cookieHeader.isNullOrBlank()) return null
+            return cookieHeader.split(';')
+                .map { it.trim() }
+                .firstOrNull { it.startsWith("$name=") }
+                ?.substringAfter('=')
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+        }
 
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"

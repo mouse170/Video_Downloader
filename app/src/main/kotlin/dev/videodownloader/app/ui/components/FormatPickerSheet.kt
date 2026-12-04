@@ -1,5 +1,6 @@
 package dev.videodownloader.app.ui.components
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,9 +58,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.videodownloader.app.CookieLoginActivity
 import dev.videodownloader.app.domain.model.AppSettings
 import dev.videodownloader.app.domain.model.CarouselMediaItem
 import dev.videodownloader.app.domain.model.MediaCategory
@@ -150,18 +153,29 @@ fun FormatPickerSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (probeState.needsCookieHint) {
+                        val context = LocalContext.current
                         Spacer(modifier = Modifier.height(10.dp))
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "提示：Instagram 或 Threads 疑似觸發未登入限流，可前往「設定 > 選配 Cookie」登入後再重試。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(12.dp)
-                            )
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = "提示：Instagram 或 Threads 需要登入 Cookie 才能讀取此貼文。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(
+                                    onClick = {
+                                        context.startActivity(Intent(context, CookieLoginActivity::class.java))
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("前往登入 Cookie")
+                                }
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(16.dp))
