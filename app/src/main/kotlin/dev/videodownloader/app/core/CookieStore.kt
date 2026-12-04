@@ -17,15 +17,50 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+data class CookieStatus(
+    val hasInstagramSession: Boolean = false,
+    val hasThreadsSession: Boolean = false,
+    val totalCookieCount: Int = 0,
+    val lastUpdatedAt: Long? = null
+) {
+    val hasAnySession: Boolean get() = hasInstagramSession || hasThreadsSession
+    val hasSavedFile: Boolean get() = totalCookieCount > 0
+}
+
 class CookieStore(private val context: Context) {
 
     private val encryptedFile: File
         get() = File(context.filesDir, "cookies_store.enc")
 
-    private val _hasSavedCookies = MutableStateFlow(encryptedFile.exists() && encryptedFile.length() > 16)
-    val hasSavedCookies: StateFlow<Boolean> = _hasSavedCookies.asStateFlow()
+    private val _cookieStatus = MutableStateFlow(loadSavedStatusSync())
+    val cookieStatus: StateFlow<CookieStatus> = _cookieStatus.asStateFlow()
 
-    suspend fun saveFromWebView(): Boolean = withContext(Dispatchers.IO) {
+    val hasSavedCookies: StateFlow<Boolean>
+        get() = _hasSavedCookies
+    private val _hasSavedCookies = MutableStateFlow(_cookieStatus.value.hasSavedFile)
+
+    fun inspectLiveWebViewCookies(): CookieStatus {
+        val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
+            ?: return CookieStatus()
+
+        val igPairs = parseCookieHeader(cookieManager.getCookie("https://www.instagram.com"))
+        val threadsComPairs = parseCookieHeader(cookieManager.getCookie("https://www.threads.com"))
+        val threadsNetPairs = parseCookieHeader(cookieManager.getCookie("https://www.threads.net"))
+
+        val hasIgSession = igPairs.containsKey("sessionid") && igPairs["sessionid"]?.isNotBlank() == true
+        val hasThreadsSession =
+            (threadsComPairs.containsKey("sessionid") && threadsComPairs["sessionid"]?.isNotBlank() == true) ||
+                (threadsNetPairs.containsKey("sessionid") && threadsNetPairs["sessionid"]?.isNotBlank() == true)
+
+        return CookieStatus(
+            hasInstagramSession = hasIgSession,
+            hasThreadsSession = hasThreadsSession,
+            totalCookieCount = igPairs.size + threadsComPairs.size + threadsNetPairs.size,
+            lastUpdatedAt = null
+        )
+    }
+
+    suspend fun saveFromWebView(): CookieStatus = withContext(Dispatchers.IO) {
         val cookieManager = CookieManager.getInstance()
         cookieManager.flush()
 
@@ -37,32 +72,43 @@ class CookieStore(private val context: Context) {
 
         val lines = mutableListOf("# Netscape HTTP Cookie File")
         var cookieCount = 0
+        var hasIgSession = false
+        var hasThreadsSession = false
 
         for ((url, domain) in targetDomains) {
-            val rawHeader = cookieManager.getCookie(url) ?: continue
-            rawHeader.split(';')
-                .map { it.trim() }
-                .filter { it.contains('=') }
-                .forEach { pair ->
-                    val idx = pair.indexOf('=')
-                    val name = pair.substring(0, idx).trim()
-                    val value = pair.substring(idx + 1).trim()
-                    if (name.isNotEmpty() && value.isNotEmpty()) {
-                        // domain \t includeSubdomains \t path \t secure \t expiry \t name \t value
-                        lines.add("$domain\tTRUE\t/\tTRUE\t0\t$name\t$value")
-                        cookieCount++
+            val pairs = parseCookieHeader(cookieManager.getCookie(url))
+            pairs.forEach { (name, value) ->
+                if (name.isNotEmpty() && value.isNotEmpty()) {
+                    lines.add("$domain\tTRUE\t/\tTRUE\t0\t$name\t$value")
+                    cookieCount++
+                    if (name == "sessionid") {
+                        if (domain.contains("instagram")) hasIgSession = true
+                        if (domain.contains("threads")) hasThreadsSession = true
                     }
                 }
+            }
         }
 
-        if (cookieCount == 0) {
-            return@withContext false
+        if (cookieCount == 0 || (!hasIgSession && !hasThreadsSession)) {
+            return@withContext CookieStatus(
+                hasInstagramSession = hasIgSession,
+                hasThreadsSession = hasThreadsSession,
+                totalCookieCount = cookieCount,
+                lastUpdatedAt = null
+            )
         }
 
         val payload = lines.joinToString("\n").toByteArray(Charsets.UTF_8)
         writeEncrypted(payload)
+        val status = CookieStatus(
+            hasInstagramSession = hasIgSession,
+            hasThreadsSession = hasThreadsSession,
+            totalCookieCount = cookieCount,
+            lastUpdatedAt = System.currentTimeMillis()
+        )
+        _cookieStatus.value = status
         _hasSavedCookies.value = true
-        true
+        status
     }
 
     suspend fun clearCookies() = withContext(Dispatchers.IO) {
@@ -74,6 +120,7 @@ class CookieStore(private val context: Context) {
             cookieManager.removeAllCookies(null)
             cookieManager.flush()
         }
+        _cookieStatus.value = CookieStatus()
         _hasSavedCookies.value = false
     }
 
@@ -118,6 +165,52 @@ class CookieStore(private val context: Context) {
                 }
             }
         }
+    }
+
+    private fun loadSavedStatusSync(): CookieStatus {
+        val plainBytes = readDecrypted() ?: return CookieStatus()
+        val text = plainBytes.toString(Charsets.UTF_8)
+        var count = 0
+        var hasIg = false
+        var hasThreads = false
+        text.lineSequence()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .forEach { line ->
+                val parts = line.split('\t')
+                if (parts.size >= 7) {
+                    count++
+                    val domain = parts[0].lowercase()
+                    val name = parts[5].trim()
+                    val value = parts[6].trim()
+                    if (name == "sessionid" && value.isNotEmpty()) {
+                        if (domain.contains("instagram")) hasIg = true
+                        if (domain.contains("threads")) hasThreads = true
+                    }
+                }
+            }
+        return CookieStatus(
+            hasInstagramSession = hasIg,
+            hasThreadsSession = hasThreads,
+            totalCookieCount = count,
+            lastUpdatedAt = encryptedFile.lastModified().takeIf { it > 0L }
+        )
+    }
+
+    private fun parseCookieHeader(rawHeader: String?): Map<String, String> {
+        if (rawHeader.isNullOrBlank()) return emptyMap()
+        val result = linkedMapOf<String, String>()
+        rawHeader.split(';')
+            .map { it.trim() }
+            .filter { it.contains('=') }
+            .forEach { pair ->
+                val idx = pair.indexOf('=')
+                val name = pair.substring(0, idx).trim()
+                val value = pair.substring(idx + 1).trim()
+                if (name.isNotEmpty() && value.isNotEmpty()) {
+                    result[name] = value
+                }
+            }
+        return result
     }
 
     private fun writeEncrypted(plainText: ByteArray) {

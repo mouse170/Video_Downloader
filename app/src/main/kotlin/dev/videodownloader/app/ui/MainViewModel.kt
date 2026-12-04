@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.yausername.youtubedl_android.YoutubeDL
 import dev.videodownloader.app.AppContainer
+import dev.videodownloader.app.core.CookieStatus
 import dev.videodownloader.app.domain.model.AppSettings
 import dev.videodownloader.app.domain.model.DownloadTask
 import dev.videodownloader.app.domain.model.MediaCategory
@@ -38,7 +39,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val settings: StateFlow<AppSettings> = container.settingsRepository.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings())
 
-    val hasSavedCookies: StateFlow<Boolean> = container.cookieStore.hasSavedCookies
+    val cookieStatus: StateFlow<CookieStatus> = container.cookieStore.cookieStatus
 
     private val _urlInput = MutableStateFlow("")
     val urlInput: StateFlow<String> = _urlInput.asStateFlow()
@@ -226,10 +227,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun saveCookiesFromWebView(onResult: (Boolean) -> Unit) {
+    fun inspectLiveWebViewCookies(): CookieStatus {
+        return container.cookieStore.inspectLiveWebViewCookies()
+    }
+
+    fun saveCookiesFromWebView(onResult: (CookieStatus) -> Unit) {
         viewModelScope.launch {
-            val saved = container.cookieStore.saveFromWebView()
-            onResult(saved)
+            val status = container.cookieStore.saveFromWebView()
+            onResult(status)
         }
     }
 

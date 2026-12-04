@@ -92,7 +92,7 @@ private fun MainAppScaffold(
     val activeTasks by viewModel.activeTasks.collectAsStateWithLifecycle()
     val historyTasks by viewModel.historyTasks.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val hasSavedCookies by viewModel.hasSavedCookies.collectAsStateWithLifecycle()
+    val cookieStatus by viewModel.cookieStatus.collectAsStateWithLifecycle()
     val ytdlpVersion by viewModel.ytdlpVersion.collectAsStateWithLifecycle()
     val isUpdatingCore by viewModel.isUpdatingCore.collectAsStateWithLifecycle()
     val coreUpdateMessage by viewModel.coreUpdateMessage.collectAsStateWithLifecycle()
@@ -166,7 +166,7 @@ private fun MainAppScaffold(
 
             else -> SettingsScreen(
                 settings = settings,
-                hasSavedCookies = hasSavedCookies,
+                cookieStatus = cookieStatus,
                 ytdlpVersion = ytdlpVersion,
                 isUpdatingCore = isUpdatingCore,
                 coreUpdateMessage = coreUpdateMessage,
@@ -175,6 +175,7 @@ private fun MainAppScaffold(
                 onToggleUseCookies = viewModel::setUseCookies,
                 onSelectChannel = viewModel::setYtdlpChannel,
                 onUpdateCore = viewModel::updateYtdlpCore,
+                onInspectLiveCookies = viewModel::inspectLiveWebViewCookies,
                 onSaveWebViewCookies = viewModel::saveCookiesFromWebView,
                 onClearCookies = viewModel::clearCookies,
                 modifier = Modifier.padding(innerPadding)
