@@ -57,16 +57,16 @@ class ExtractorEngine(
         val platform = UrlParser.detectPlatform(url)
         val isIgReel = UrlParser.isInstagramReel(url)
 
-        if (platform == Platform.THREADS) {
+        // Threads and Instagram /p/ posts (photos + mixed carousels) are strictly handled by native Meta extractor
+        if (platform == Platform.THREADS || (platform == Platform.INSTAGRAM && !isIgReel)) {
             return@withContext metaExtractor.probe(url, useCookies)
         }
 
-        // For non-Reel Instagram posts (/p/), probe with Meta extractor first so multi-photo / mixed carousels
-        // expose all slides with thumbnails for user selection.
-        if (platform == Platform.INSTAGRAM && !isIgReel) {
-            val metaProbe = runCatching { metaExtractor.probe(url, useCookies) }
-            if (metaProbe.isSuccess) {
-                return@withContext metaProbe.getOrThrow()
+        // Instagram Reels: try native video-only Meta extractor first; fall back to yt-dlp video extractor only if needed
+        if (platform == Platform.INSTAGRAM && isIgReel) {
+            val metaReelProbe = runCatching { metaExtractor.probe(url, useCookies) }
+            if (metaReelProbe.isSuccess) {
+                return@withContext metaReelProbe.getOrThrow()
             }
         }
 
@@ -124,12 +124,8 @@ class ExtractorEngine(
             return@withContext ytdlpResult.getOrThrow()
         }
 
-        // Instagram photo posts or mixed carousels are not handled by yt-dlp; fall back to Meta HTML/JSON parser
         if (platform == Platform.INSTAGRAM) {
-            val fallback = runCatching { metaExtractor.probe(url, useCookies) }
-            if (fallback.isSuccess) {
-                return@withContext fallback.getOrThrow()
-            }
+            throw IllegalStateException("無法解析此 Instagram Reels 影片，請確認該 Reels 為公開或於設定頁登入 Instagram Cookie 後重試（login required）。")
         }
 
         throw ytdlpResult.exceptionOrNull()!!
@@ -143,7 +139,11 @@ class ExtractorEngine(
     ): List<File> = withContext(Dispatchers.IO) {
         if (!outputDir.exists()) outputDir.mkdirs()
 
+        val isIgReel = UrlParser.isInstagramReel(task.sourceUrl)
+
+        // Strictly route Threads & Instagram /p/ posts & explicit photo/carousel selections to native Meta extractor
         if (task.platform == Platform.THREADS ||
+            (task.platform == Platform.INSTAGRAM && !isIgReel) ||
             task.mediaCategory == MediaCategory.PHOTO ||
             task.mediaCategory == MediaCategory.MIXED ||
             task.selectedFormatId == ThreadsExtractor.FORMAT_PHOTOS_ONLY ||
@@ -158,6 +158,22 @@ class ExtractorEngine(
                 filterFormatId = task.selectedFormatId,
                 onProgress = onProgress
             )
+        }
+
+        // Instagram Reels: try native video-only Meta extractor first before yt-dlp fallback
+        if (task.platform == Platform.INSTAGRAM && isIgReel) {
+            val nativeAttempt = runCatching {
+                val resolved = metaExtractor.resolvePost(task.sourceUrl, useCookies)
+                metaExtractor.downloadMedia(
+                    taskId = task.id,
+                    resolved = resolved,
+                    outputDir = outputDir,
+                    onProgress = onProgress
+                )
+            }
+            if (nativeAttempt.isSuccess && nativeAttempt.getOrDefault(emptyList()).isNotEmpty()) {
+                return@withContext nativeAttempt.getOrThrow()
+            }
         }
 
         ensureInitialized()
