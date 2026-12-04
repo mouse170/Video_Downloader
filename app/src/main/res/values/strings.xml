@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Video Downloader</string>
+    <string name="notification_channel_downloads">影片下載進度</string>
+    <string name="notification_channel_downloads_desc">顯示背景影片與音訊下載狀態與進度</string>
+</resources>

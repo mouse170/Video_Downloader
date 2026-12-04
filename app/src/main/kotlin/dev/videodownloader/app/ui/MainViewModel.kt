@@ -1,0 +1,223 @@
+package dev.videodownloader.app.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.yausername.youtubedl_android.YoutubeDL
+import dev.videodownloader.app.AppContainer
+import dev.videodownloader.app.domain.model.AppSettings
+import dev.videodownloader.app.domain.model.AudioFormat
+import dev.videodownloader.app.domain.model.DownloadMode
+import dev.videodownloader.app.domain.model.DownloadTask
+import dev.videodownloader.app.domain.model.MediaFormatOption
+import dev.videodownloader.app.domain.model.MediaProbeResult
+import dev.videodownloader.app.domain.model.UrlParser
+import dev.videodownloader.app.domain.model.VideoQualityPreset
+import dev.videodownloader.app.domain.model.YtdlpChannel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface ProbeUiState {
+    data object Idle : ProbeUiState
+    data class Loading(val url: String) : ProbeUiState
+    data class Ready(val result: MediaProbeResult) : ProbeUiState
+    data class Error(val url: String, val message: String, val needsCookieHint: Boolean) : ProbeUiState
+}
+
+class MainViewModel(private val container: AppContainer) : ViewModel() {
+
+    val activeTasks: StateFlow<List<DownloadTask>> = container.downloadRepository.activeTasks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val historyTasks: StateFlow<List<DownloadTask>> = container.downloadRepository.historyTasks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val settings: StateFlow<AppSettings> = container.settingsRepository.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings())
+
+    val hasSavedCookies: StateFlow<Boolean> = container.cookieStore.hasSavedCookies
+
+    private val _urlInput = MutableStateFlow("")
+    val urlInput: StateFlow<String> = _urlInput.asStateFlow()
+
+    private val _probeState = MutableStateFlow<ProbeUiState>(ProbeUiState.Idle)
+    val probeState: StateFlow<ProbeUiState> = _probeState.asStateFlow()
+
+    private val _ytdlpVersion = MutableStateFlow("載入中...")
+    val ytdlpVersion: StateFlow<String> = _ytdlpVersion.asStateFlow()
+
+    private val _coreUpdateMessage = MutableStateFlow<String?>(null)
+    val coreUpdateMessage: StateFlow<String?> = _coreUpdateMessage.asStateFlow()
+
+    private val _isUpdatingCore = MutableStateFlow(false)
+    val isUpdatingCore: StateFlow<Boolean> = _isUpdatingCore.asStateFlow()
+
+    init {
+        refreshCoreVersion()
+    }
+
+    fun onUrlInputChanged(text: String) {
+        _urlInput.value = text
+    }
+
+    fun dismissProbeSheet() {
+        _probeState.value = ProbeUiState.Idle
+    }
+
+    fun probeUrl(rawInput: String = _urlInput.value) {
+        val url = UrlParser.extractUrl(rawInput)
+        if (url == null) {
+            _probeState.value = ProbeUiState.Error(
+                url = rawInput,
+                message = "請輸入有效的影片網址（支援 YouTube、Instagram、Threads）。",
+                needsCookieHint = false
+            )
+            return
+        }
+
+        _urlInput.value = url
+        _probeState.value = ProbeUiState.Loading(url)
+
+        viewModelScope.launch {
+            runCatching {
+                val useCookies = settings.value.useCookiesWhenAvailable
+                container.extractorEngine.probeUrl(url, useCookies)
+            }.onSuccess { result ->
+                _probeState.value = ProbeUiState.Ready(result)
+            }.onFailure { err ->
+                val rawMsg = err.message.orEmpty().ifBlank { "解析失敗，請確認連結是否公開有效。" }
+                val clean = rawMsg.lineSequence().lastOrNull { it.isNotBlank() } ?: rawMsg
+                _probeState.value = ProbeUiState.Error(
+                    url = url,
+                    message = clean.take(260),
+                    needsCookieHint = container.extractorEngine.isLikelyCookieOrRateLimitError(rawMsg)
+                )
+            }
+        }
+    }
+
+    fun quickDownloadDefault(rawInput: String = _urlInput.value, onEnqueued: () -> Unit = {}) {
+        val url = UrlParser.extractUrl(rawInput) ?: return
+        val currentSettings = settings.value
+        viewModelScope.launch {
+            container.downloadRepository.enqueueDownload(
+                url = url,
+                probe = (_probeState.value as? ProbeUiState.Ready)?.result?.takeIf { it.url == url },
+                mode = DownloadMode.VIDEO,
+                qualityPreset = currentSettings.defaultVideoQuality,
+                audioFormat = currentSettings.defaultAudioFormat
+            )
+            _urlInput.value = ""
+            _probeState.value = ProbeUiState.Idle
+            onEnqueued()
+        }
+    }
+
+    fun enqueueFormatOption(
+        url: String,
+        probe: MediaProbeResult?,
+        option: MediaFormatOption,
+        onEnqueued: () -> Unit = {}
+    ) {
+        val currentSettings = settings.value
+        viewModelScope.launch {
+            container.downloadRepository.enqueueDownload(
+                url = url,
+                probe = probe,
+                mode = option.mode,
+                qualityPreset = option.qualityPreset ?: currentSettings.defaultVideoQuality,
+                audioFormat = option.audioFormat ?: currentSettings.defaultAudioFormat,
+                selectedFormatId = option.rawFormatId
+            )
+            _urlInput.value = ""
+            _probeState.value = ProbeUiState.Idle
+            onEnqueued()
+        }
+    }
+
+    fun retryTask(taskId: String) {
+        viewModelScope.launch { container.downloadRepository.retryTask(taskId) }
+    }
+
+    fun cancelTask(taskId: String) {
+        container.downloadRepository.cancelTask(taskId)
+    }
+
+    fun deleteTask(taskId: String) {
+        viewModelScope.launch { container.downloadRepository.deleteTask(taskId) }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch { container.downloadRepository.clearHistory() }
+    }
+
+    fun setDefaultVideoQuality(preset: VideoQualityPreset) {
+        viewModelScope.launch { container.settingsRepository.setDefaultVideoQuality(preset) }
+    }
+
+    fun setDefaultAudioFormat(format: AudioFormat) {
+        viewModelScope.launch { container.settingsRepository.setDefaultAudioFormat(format) }
+    }
+
+    fun setMaxConcurrentDownloads(count: Int) {
+        viewModelScope.launch { container.settingsRepository.setMaxConcurrentDownloads(count) }
+    }
+
+    fun setUseCookies(enabled: Boolean) {
+        viewModelScope.launch { container.settingsRepository.setUseCookiesWhenAvailable(enabled) }
+    }
+
+    fun setYtdlpChannel(channel: YtdlpChannel) {
+        viewModelScope.launch { container.settingsRepository.setYtdlpChannel(channel) }
+    }
+
+    fun refreshCoreVersion() {
+        viewModelScope.launch {
+            _ytdlpVersion.value = runCatching { container.extractorEngine.getVersion() }
+                .getOrDefault("尚未初始化")
+        }
+    }
+
+    fun updateYtdlpCore() {
+        if (_isUpdatingCore.value) return
+        _isUpdatingCore.value = true
+        _coreUpdateMessage.value = "正在檢查並更新 yt-dlp 核心..."
+        viewModelScope.launch {
+            runCatching {
+                container.extractorEngine.updateCore(settings.value.ytdlpChannel)
+            }.onSuccess { status ->
+                _coreUpdateMessage.value = when (status) {
+                    YoutubeDL.UpdateStatus.DONE -> "yt-dlp 核心已更新至最新版本"
+                    YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "目前已是最新版本"
+                    null -> "更新完成"
+                }
+                refreshCoreVersion()
+            }.onFailure { err ->
+                _coreUpdateMessage.value = "更新失敗：${err.message ?: "請檢查網路連線"}"
+            }
+            _isUpdatingCore.value = false
+        }
+    }
+
+    fun saveCookiesFromWebView(onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val saved = container.cookieStore.saveFromWebView()
+            onResult(saved)
+        }
+    }
+
+    fun clearCookies() {
+        viewModelScope.launch { container.cookieStore.clearCookies() }
+    }
+
+    class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return MainViewModel(container) as T
+        }
+    }
+}
