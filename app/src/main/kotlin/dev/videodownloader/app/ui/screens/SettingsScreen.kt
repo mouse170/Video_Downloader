@@ -53,7 +53,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.videodownloader.app.domain.model.AppSettings
-import dev.videodownloader.app.domain.model.AudioFormat
 import dev.videodownloader.app.domain.model.VideoQualityPreset
 import dev.videodownloader.app.domain.model.YtdlpChannel
 
@@ -66,7 +65,6 @@ fun SettingsScreen(
     isUpdatingCore: Boolean,
     coreUpdateMessage: String?,
     onSelectVideoQuality: (VideoQualityPreset) -> Unit,
-    onSelectAudioFormat: (AudioFormat) -> Unit,
     onSelectMaxConcurrent: (Int) -> Unit,
     onToggleUseCookies: (Boolean) -> Unit,
     onSelectChannel: (YtdlpChannel) -> Unit,
@@ -112,22 +110,6 @@ fun SettingsScreen(
                             selected = settings.defaultVideoQuality == preset,
                             onClick = { onSelectVideoQuality(preset) },
                             label = { Text(preset.displayName) }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "預設純音訊格式",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AudioFormat.entries.forEach { format ->
-                        FilterChip(
-                            selected = settings.defaultAudioFormat == format,
-                            onClick = { onSelectAudioFormat(format) },
-                            label = { Text(format.displayName) }
                         )
                     }
                 }

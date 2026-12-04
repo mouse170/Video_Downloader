@@ -15,9 +15,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -42,7 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.videodownloader.app.domain.model.AppSettings
-import dev.videodownloader.app.domain.model.DownloadMode
+import dev.videodownloader.app.domain.model.MediaCategory
 import dev.videodownloader.app.domain.model.MediaFormatOption
 import dev.videodownloader.app.domain.model.MediaProbeResult
 import dev.videodownloader.app.domain.model.UrlParser
@@ -81,7 +82,7 @@ fun FormatPickerSheet(
                     ) {
                         AssistChip(onClick = {}, label = { Text(platform.displayName) })
                         Text(
-                            text = "正在解析影片格式...",
+                            text = "正在解析影片與照片...",
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
@@ -215,7 +216,13 @@ fun FormatPickerSheet(
                     ) {
                         Icon(Icons.Rounded.Download, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("依預設畫質 (${settings.defaultVideoQuality.displayName}) 立即下載")
+                        Text(
+                            text = when (media.mediaCategory) {
+                                MediaCategory.PHOTO -> "立即下載照片"
+                                MediaCategory.MIXED -> "立即下載全部影片與照片"
+                                MediaCategory.VIDEO -> "依預設畫質 (${settings.defaultVideoQuality.displayName}) 立即下載"
+                            }
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -247,10 +254,10 @@ fun FormatPickerSheet(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (option.mode == DownloadMode.AUDIO) {
-                                        Icons.Rounded.Audiotrack
-                                    } else {
-                                        Icons.Rounded.HighQuality
+                                    imageVector = when (option.mediaCategory) {
+                                        MediaCategory.PHOTO -> Icons.Rounded.Image
+                                        MediaCategory.MIXED -> Icons.Rounded.Collections
+                                        MediaCategory.VIDEO -> Icons.Rounded.HighQuality
                                     },
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary

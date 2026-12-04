@@ -1,10 +1,10 @@
 package dev.videodownloader.app.core
 
-import dev.videodownloader.app.domain.model.AudioFormat
-import dev.videodownloader.app.domain.model.DownloadMode
+import dev.videodownloader.app.domain.model.MediaCategory
 import dev.videodownloader.app.domain.model.MediaFormatOption
 import dev.videodownloader.app.domain.model.MediaProbeResult
 import dev.videodownloader.app.domain.model.Platform
+import dev.videodownloader.app.domain.model.UrlParser
 import dev.videodownloader.app.domain.model.VideoQualityPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,16 +15,32 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
+data class ResolvedMediaItem(
+    val url: String,
+    val isImage: Boolean
+)
+
 data class ThreadsResolvedPost(
     val sourceUrl: String,
+    val platform: Platform,
     val title: String,
     val uploader: String?,
     val thumbnailUrl: String?,
-    val videoUrls: List<String>
-)
+    val mediaItems: List<ResolvedMediaItem>
+) {
+    val videoCount: Int get() = mediaItems.count { !it.isImage }
+    val photoCount: Int get() = mediaItems.count { it.isImage }
+    val mediaCategory: MediaCategory
+        get() = when {
+            videoCount > 0 && photoCount > 0 -> MediaCategory.MIXED
+            photoCount > 0 -> MediaCategory.PHOTO
+            else -> MediaCategory.VIDEO
+        }
+}
 
 class ThreadsExtractor(
     private val cookieStore: CookieStore
@@ -40,55 +56,74 @@ class ThreadsExtractor(
 
     suspend fun probe(url: String, useCookies: Boolean): MediaProbeResult {
         val resolved = resolvePost(url, useCookies)
-        val countLabel = if (resolved.videoUrls.size > 1) {
-            "共偵測到 ${resolved.videoUrls.size} 段輪播影片"
-        } else {
-            "原畫質 MP4 直連下載"
-        }
+        val summaryParts = buildList {
+            if (resolved.videoCount > 0) add("${resolved.videoCount} 段影片")
+            if (resolved.photoCount > 0) add("${resolved.photoCount} 張照片")
+        }.joinToString("、")
 
-        val options = listOf(
-            MediaFormatOption(
-                id = "threads_video_best",
-                label = if (resolved.videoUrls.size > 1) {
-                    "全部影片 MP4 (${resolved.videoUrls.size} 段)"
-                } else {
-                    "原畫質影片 MP4"
-                },
-                detail = countLabel,
-                mode = DownloadMode.VIDEO,
-                qualityPreset = VideoQualityPreset.BEST
-            ),
-            MediaFormatOption(
-                id = "threads_audio_m4a",
-                label = "純音訊 M4A",
-                detail = "從影片提取高音質 M4A 音軌",
-                mode = DownloadMode.AUDIO,
-                audioFormat = AudioFormat.M4A
-            ),
-            MediaFormatOption(
-                id = "threads_audio_mp3",
-                label = "純音訊 MP3",
-                detail = "FFmpeg 轉檔 MP3",
-                mode = DownloadMode.AUDIO,
-                audioFormat = AudioFormat.MP3
+        val options = buildList {
+            add(
+                MediaFormatOption(
+                    id = "meta_all_original",
+                    label = when (resolved.mediaCategory) {
+                        MediaCategory.VIDEO -> if (resolved.videoCount > 1) {
+                            "下載全部影片 (${resolved.videoCount} 段)"
+                        } else {
+                            "下載原畫質影片 MP4"
+                        }
+                        MediaCategory.PHOTO -> if (resolved.photoCount > 1) {
+                            "下載全部原圖照片 (${resolved.photoCount} 張)"
+                        } else {
+                            "下載原圖照片"
+                        }
+                        MediaCategory.MIXED -> "下載全部影片與照片 ($summaryParts)"
+                    },
+                    detail = "原畫質直連下載，影片存 Movies、照片存 Pictures",
+                    mediaCategory = resolved.mediaCategory,
+                    qualityPreset = VideoQualityPreset.BEST
+                )
             )
-        )
+            if (resolved.mediaCategory == MediaCategory.MIXED) {
+                add(
+                    MediaFormatOption(
+                        id = "meta_videos_only",
+                        label = "僅下載影片 (${resolved.videoCount} 段)",
+                        detail = "只儲存此貼文中的影片檔案",
+                        mediaCategory = MediaCategory.VIDEO,
+                        qualityPreset = VideoQualityPreset.BEST,
+                        rawFormatId = FORMAT_VIDEOS_ONLY
+                    )
+                )
+                add(
+                    MediaFormatOption(
+                        id = "meta_photos_only",
+                        label = "僅下載照片 (${resolved.photoCount} 張)",
+                        detail = "只儲存此貼文中的照片檔案",
+                        mediaCategory = MediaCategory.PHOTO,
+                        qualityPreset = VideoQualityPreset.BEST,
+                        rawFormatId = FORMAT_PHOTOS_ONLY
+                    )
+                )
+            }
+        }
 
         return MediaProbeResult(
             url = url,
-            platform = Platform.THREADS,
+            platform = resolved.platform,
             title = resolved.title,
             uploader = resolved.uploader,
             thumbnailUrl = resolved.thumbnailUrl,
             durationSeconds = null,
-            itemCount = resolved.videoUrls.size,
-            isCarousel = resolved.videoUrls.size > 1,
+            mediaCategory = resolved.mediaCategory,
+            videoCount = resolved.videoCount,
+            photoCount = resolved.photoCount,
             formatOptions = options
         )
     }
 
     suspend fun resolvePost(url: String, useCookies: Boolean): ThreadsResolvedPost = withContext(Dispatchers.IO) {
         val cleanUrl = stripQueryAndFragment(url)
+        val platform = UrlParser.detectPlatform(cleanUrl)
         val shortcode = extractShortcode(cleanUrl)
         val cookieHeader = if (useCookies) {
             cookieStore.getCookieHeaderForDomains(listOf("threads.com", "threads.net", "instagram.com"))
@@ -98,8 +133,7 @@ class ThreadsExtractor(
 
         val candidateUrls = buildList {
             add(cleanUrl)
-            val embedUrl = buildEmbedUrl(cleanUrl)
-            if (embedUrl != null) add(embedUrl)
+            buildEmbedUrl(cleanUrl)?.let { add(it) }
             if (cleanUrl.contains("threads.com")) {
                 val netUrl = cleanUrl.replace("threads.com", "threads.net")
                 add(netUrl)
@@ -121,35 +155,52 @@ class ThreadsExtractor(
                 sawLoginOrBlock = true
             }
 
-            val parsed = parseThreadsHtml(html, shortcode, url)
-            if (parsed != null && parsed.videoUrls.isNotEmpty()) {
+            val parsed = parseMetaHtml(html, shortcode, url, platform)
+            if (parsed != null && parsed.mediaItems.isNotEmpty()) {
                 return@withContext parsed
             }
         }
 
         if (sawLoginOrBlock) {
-            throw IOException("Threads 要求登入驗證或觸發限流，請至設定頁登入 Cookie 後重試（login required）。")
+            throw IOException("${platform.displayName} 要求登入驗證或觸發限流，請至設定頁登入 Cookie 後重試（login required）。")
         }
         throw IOException(
-            lastError ?: "無法從此 Threads 貼文解析到影片，請確認該貼文包含公開影片或於設定頁登入 Threads Cookie 後重試。"
+            lastError ?: "無法從此 ${platform.displayName} 貼文解析到影片或照片，請確認貼文為公開或於設定頁登入 Cookie 後重試。"
         )
     }
 
-    suspend fun downloadVideos(
+    suspend fun downloadMedia(
         taskId: String,
         resolved: ThreadsResolvedPost,
         outputDir: File,
+        filterFormatId: String? = null,
         onProgress: (progress: Float, etaSeconds: Long, line: String) -> Unit
     ): List<File> = withContext(Dispatchers.IO) {
         if (!outputDir.exists()) outputDir.mkdirs()
-        val savedFiles = mutableListOf<File>()
-        val totalCount = resolved.videoUrls.size
 
-        resolved.videoUrls.forEachIndexed { index, videoUrl ->
+        val itemsToDownload = when (filterFormatId) {
+            FORMAT_VIDEOS_ONLY -> resolved.mediaItems.filter { !it.isImage }
+            FORMAT_PHOTOS_ONLY -> resolved.mediaItems.filter { it.isImage }
+            else -> resolved.mediaItems
+        }
+
+        if (itemsToDownload.isEmpty()) {
+            throw IOException("此貼文中沒有符合條件的影片或照片可下載。")
+        }
+
+        val savedFiles = mutableListOf<File>()
+        val totalCount = itemsToDownload.size
+        val referer = if (resolved.platform == Platform.INSTAGRAM) {
+            "https://www.instagram.com/"
+        } else {
+            "https://www.threads.com/"
+        }
+
+        itemsToDownload.forEachIndexed { index, item ->
             val request = Request.Builder()
-                .url(videoUrl)
+                .url(item.url)
                 .header("User-Agent", DESKTOP_USER_AGENT)
-                .header("Referer", "https://www.threads.com/")
+                .header("Referer", referer)
                 .build()
 
             val call = client.newCall(request)
@@ -158,21 +209,27 @@ class ThreadsExtractor(
             try {
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw IOException("下載 Threads 影片串流失敗（HTTP ${response.code}）")
+                        throw IOException("下載媒體串流失敗（HTTP ${response.code}）")
                     }
-                    val body = response.body ?: throw IOException("Threads 影片串流內容為空")
+                    val body = response.body ?: throw IOException("媒體串流內容為空")
                     val contentLength = body.contentLength()
+                    val ext = detectExtension(
+                        isImage = item.isImage,
+                        contentType = response.header("Content-Type"),
+                        url = item.url
+                    )
                     val safePrefix = FileNameSanitizer.sanitize(resolved.title, maxBaseLength = 50)
                     val fileName = if (totalCount > 1) {
-                        "%02d_%s.mp4".format(index + 1, safePrefix)
+                        "%02d_%s.%s".format(index + 1, safePrefix, ext)
                     } else {
-                        "$safePrefix.mp4"
+                        "$safePrefix.$ext"
                     }
                     val outFile = File(outputDir, fileName)
 
                     val startTimeMs = System.currentTimeMillis()
                     var downloadedBytes = 0L
                     val buffer = ByteArray(32 * 1024)
+                    val mediaLabel = if (item.isImage) "照片" else "影片"
 
                     body.byteStream().use { input ->
                         outFile.outputStream().use { output ->
@@ -198,7 +255,7 @@ class ThreadsExtractor(
                                 onProgress(
                                     overallProgress,
                                     eta,
-                                    "下載 Threads 影片 (${index + 1}/$totalCount)"
+                                    "下載${mediaLabel} (${index + 1}/$totalCount)"
                                 )
                             }
                         }
@@ -238,17 +295,39 @@ class ThreadsExtractor(
 
         client.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IOException("Threads 頁面請求失敗（HTTP ${response.code}）")
+                throw IOException("頁面請求失敗（HTTP ${response.code}）")
             }
             return response.body?.string().orEmpty()
         }
     }
 
+    private fun detectExtension(isImage: Boolean, contentType: String?, url: String): String {
+        val lowerType = contentType?.lowercase(Locale.US).orEmpty()
+        if (isImage) {
+            return when {
+                lowerType.contains("png") -> "png"
+                lowerType.contains("webp") -> "webp"
+                lowerType.contains("gif") -> "gif"
+                url.contains(".png", ignoreCase = true) -> "png"
+                url.contains(".webp", ignoreCase = true) -> "webp"
+                else -> "jpg"
+            }
+        }
+        return when {
+            lowerType.contains("webm") -> "webm"
+            lowerType.contains("quicktime") -> "mov"
+            else -> "mp4"
+        }
+    }
+
     companion object {
+        const val FORMAT_VIDEOS_ONLY = "meta_videos_only"
+        const val FORMAT_PHOTOS_ONLY = "meta_photos_only"
+
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-        private val shortcodeRegex = Regex("""/(?:post|t)/([A-Za-z0-9_-]+)""")
+        private val shortcodeRegex = Regex("""/(?:post|t|p|reel|reels)/([A-Za-z0-9_-]+)""")
         private val handleRegex = Regex("""/@([A-Za-z0-9._]+)""")
         private val jsonScriptRegex = Regex(
             """<script[^>]*type=["']application/json["'][^>]*>(.*?)</script>""",
@@ -288,13 +367,20 @@ class ThreadsExtractor(
             html: String,
             shortcode: String?,
             originalUrl: String
+        ): ThreadsResolvedPost? = parseMetaHtml(html, shortcode, originalUrl, Platform.THREADS)
+
+        fun parseMetaHtml(
+            html: String,
+            shortcode: String?,
+            originalUrl: String,
+            platform: Platform
         ): ThreadsResolvedPost? {
             val handleFromUrl = extractHandle(originalUrl)
             val fallbackTitle = ogTitleRegex.find(html)?.groupValues?.getOrNull(1)
                 ?.let { unescapeHtml(it) }
                 ?.takeIf { it.isNotBlank() }
-                ?: handleFromUrl?.let { "@$it Threads 影片" }
-                ?: "Threads 影片"
+                ?: handleFromUrl?.let { "@$it ${platform.displayName} 媒體" }
+                ?: "${platform.displayName} 媒體"
             val fallbackThumb = ogImageRegex.find(html)?.groupValues?.getOrNull(1)?.let { unescapeHtml(it) }
 
             // 1. Parse embedded data-sjs JSON blocks
@@ -303,7 +389,7 @@ class ThreadsExtractor(
 
             for (match in jsonScriptRegex.findAll(html)) {
                 val jsonText = match.groupValues[1]
-                if (!jsonText.contains("video_versions")) continue
+                if (!jsonText.contains("video_versions") && !jsonText.contains("image_versions2")) continue
                 val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: continue
                 val candidates = mutableListOf<JSONObject>()
                 collectPostObjects(root, candidates)
@@ -323,8 +409,8 @@ class ThreadsExtractor(
 
             val chosenPost = bestPost ?: fallbackPost
             if (chosenPost != null) {
-                val videos = extractVideoUrlsFromPost(chosenPost)
-                if (videos.isNotEmpty()) {
+                val mediaItems = extractMediaItemsFromPost(chosenPost)
+                if (mediaItems.isNotEmpty()) {
                     val captionText = chosenPost.optJSONObject("caption")
                         ?.optString("text", "")
                         ?.trim()
@@ -333,24 +419,22 @@ class ThreadsExtractor(
                         ?.optString("username", "")
                         ?.takeIf { it.isNotBlank() }
                         ?: handleFromUrl
-                    val thumb = chosenPost.optJSONObject("image_versions2")
-                        ?.optJSONArray("candidates")
-                        ?.optJSONObject(0)
-                        ?.optString("url", "")
-                        ?.takeIf { it.isNotBlank() }
+                    val thumb = pickBestImageUrl(chosenPost.optJSONObject("image_versions2"))
+                        ?: mediaItems.firstOrNull { it.isImage }?.url
                         ?: fallbackThumb
 
                     return ThreadsResolvedPost(
                         sourceUrl = originalUrl,
+                        platform = platform,
                         title = captionText ?: fallbackTitle,
                         uploader = username,
                         thumbnailUrl = thumb,
-                        videoUrls = videos
+                        mediaItems = mediaItems
                     )
                 }
             }
 
-            // 2. Fallback: <video>/<source> or og:video (commonly present in /embed HTML)
+            // 2. Fallback: <video>/<source> or og:video
             val htmlVideos = linkedSetOf<String>()
             videoTagSrcRegex.findAll(html).forEach { m ->
                 htmlVideos.add(unescapeHtml(m.groupValues[1]))
@@ -358,14 +442,28 @@ class ThreadsExtractor(
             ogVideoRegex.findAll(html).forEach { m ->
                 htmlVideos.add(unescapeHtml(m.groupValues[1]))
             }
-
             if (htmlVideos.isNotEmpty()) {
                 return ThreadsResolvedPost(
                     sourceUrl = originalUrl,
+                    platform = platform,
                     title = fallbackTitle,
                     uploader = handleFromUrl,
                     thumbnailUrl = fallbackThumb,
-                    videoUrls = htmlVideos.toList()
+                    mediaItems = htmlVideos.map { ResolvedMediaItem(url = it, isImage = false) }
+                )
+            }
+
+            // 3. Fallback: og:image photo post (avoid generic site logos)
+            if (!fallbackThumb.isNullOrBlank() &&
+                !fallbackThumb.contains("static.cdninstagram.com/rsrc", ignoreCase = true)
+            ) {
+                return ThreadsResolvedPost(
+                    sourceUrl = originalUrl,
+                    platform = platform,
+                    title = fallbackTitle,
+                    uploader = handleFromUrl,
+                    thumbnailUrl = fallbackThumb,
+                    mediaItems = listOf(ResolvedMediaItem(url = fallbackThumb, isImage = true))
                 )
             }
 
@@ -376,13 +474,12 @@ class ThreadsExtractor(
             when (node) {
                 is JSONObject -> {
                     val hasVideo = node.optJSONArray("video_versions")?.let { it.length() > 0 } == true
-                    val hasCarouselVideo = node.optJSONArray("carousel_media")?.let { arr ->
-                        (0 until arr.length()).any { idx ->
-                            arr.optJSONObject(idx)?.optJSONArray("video_versions")?.let { it.length() > 0 } == true
-                        }
-                    } == true
+                    val hasImage = node.optJSONObject("image_versions2")
+                        ?.optJSONArray("candidates")
+                        ?.let { it.length() > 0 } == true
+                    val hasCarousel = node.optJSONArray("carousel_media")?.let { it.length() > 0 } == true
 
-                    if (hasVideo || hasCarouselVideo) {
+                    if (hasVideo || hasCarousel || (hasImage && node.has("code"))) {
                         out.add(node)
                     }
 
@@ -401,22 +498,39 @@ class ThreadsExtractor(
             }
         }
 
-        private fun extractVideoUrlsFromPost(post: JSONObject): List<String> {
-            val urls = linkedSetOf<String>()
+        private fun extractMediaItemsFromPost(post: JSONObject): List<ResolvedMediaItem> {
+            val items = mutableListOf<ResolvedMediaItem>()
+            val seenUrls = mutableSetOf<String>()
 
             val carousel = post.optJSONArray("carousel_media")
             if (carousel != null && carousel.length() > 0) {
                 for (i in 0 until carousel.length()) {
-                    val item = carousel.optJSONObject(i) ?: continue
-                    pickBestVideoUrl(item.optJSONArray("video_versions"))?.let { urls.add(it) }
+                    val slide = carousel.optJSONObject(i) ?: continue
+                    val videoUrl = pickBestVideoUrl(slide.optJSONArray("video_versions"))
+                    if (videoUrl != null && seenUrls.add(videoUrl)) {
+                        items.add(ResolvedMediaItem(url = videoUrl, isImage = false))
+                    } else {
+                        val imgUrl = pickBestImageUrl(slide.optJSONObject("image_versions2"))
+                        if (imgUrl != null && seenUrls.add(imgUrl)) {
+                            items.add(ResolvedMediaItem(url = imgUrl, isImage = true))
+                        }
+                    }
                 }
             }
 
-            if (urls.isEmpty()) {
-                pickBestVideoUrl(post.optJSONArray("video_versions"))?.let { urls.add(it) }
+            if (items.isEmpty()) {
+                val videoUrl = pickBestVideoUrl(post.optJSONArray("video_versions"))
+                if (videoUrl != null && seenUrls.add(videoUrl)) {
+                    items.add(ResolvedMediaItem(url = videoUrl, isImage = false))
+                } else {
+                    val imgUrl = pickBestImageUrl(post.optJSONObject("image_versions2"))
+                    if (imgUrl != null && seenUrls.add(imgUrl)) {
+                        items.add(ResolvedMediaItem(url = imgUrl, isImage = true))
+                    }
+                }
             }
 
-            return urls.toList()
+            return items
         }
 
         private fun pickBestVideoUrl(versions: JSONArray?): String? {
@@ -431,6 +545,27 @@ class ThreadsExtractor(
                 val width = obj.optLong("width", 0L)
                 val height = obj.optLong("height", 0L)
                 val score = if (width > 0 && height > 0) width * height else (versions.length() - i).toLong()
+                if (score > bestScore) {
+                    bestScore = score
+                    bestUrl = url
+                }
+            }
+            return bestUrl
+        }
+
+        private fun pickBestImageUrl(imageVersions2: JSONObject?): String? {
+            val candidates = imageVersions2?.optJSONArray("candidates") ?: return null
+            if (candidates.length() == 0) return null
+            var bestUrl: String? = null
+            var bestScore = -1L
+
+            for (i in 0 until candidates.length()) {
+                val obj = candidates.optJSONObject(i) ?: continue
+                val url = obj.optString("url", "").trim()
+                if (url.isBlank()) continue
+                val width = obj.optLong("width", 0L)
+                val height = obj.optLong("height", 0L)
+                val score = if (width > 0 && height > 0) width * height else (candidates.length() - i).toLong()
                 if (score > bestScore) {
                     bestScore = score
                     bestUrl = url

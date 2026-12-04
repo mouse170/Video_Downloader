@@ -171,7 +171,6 @@ private fun MainAppScaffold(
                 isUpdatingCore = isUpdatingCore,
                 coreUpdateMessage = coreUpdateMessage,
                 onSelectVideoQuality = viewModel::setDefaultVideoQuality,
-                onSelectAudioFormat = viewModel::setDefaultAudioFormat,
                 onSelectMaxConcurrent = viewModel::setMaxConcurrentDownloads,
                 onToggleUseCookies = viewModel::setUseCookies,
                 onSelectChannel = viewModel::setYtdlpChannel,

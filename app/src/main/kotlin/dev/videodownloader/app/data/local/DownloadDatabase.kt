@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [DownloadEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class DownloadDatabase : RoomDatabase() {
@@ -19,7 +19,9 @@ abstract class DownloadDatabase : RoomDatabase() {
                 context.applicationContext,
                 DownloadDatabase::class.java,
                 "video_downloader.db"
-            ).build()
+            )
+                .fallbackToDestructiveMigration(dropAllTables = true)
+                .build()
         }
     }
 }

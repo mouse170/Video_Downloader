@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.videodownloader.app.domain.model.AppSettings
-import dev.videodownloader.app.domain.model.AudioFormat
 import dev.videodownloader.app.domain.model.VideoQualityPreset
 import dev.videodownloader.app.domain.model.YtdlpChannel
 import kotlinx.coroutines.flow.Flow
@@ -22,7 +21,6 @@ class SettingsRepository(private val context: Context) {
 
     private object Keys {
         val DEFAULT_VIDEO_QUALITY = stringPreferencesKey("default_video_quality")
-        val DEFAULT_AUDIO_FORMAT = stringPreferencesKey("default_audio_format")
         val MAX_CONCURRENT_DOWNLOADS = intPreferencesKey("max_concurrent_downloads")
         val USE_COOKIES = booleanPreferencesKey("use_cookies_when_available")
         val YTDLP_CHANNEL = stringPreferencesKey("ytdlp_channel")
@@ -33,9 +31,6 @@ class SettingsRepository(private val context: Context) {
             defaultVideoQuality = prefs[Keys.DEFAULT_VIDEO_QUALITY]
                 ?.let { runCatching { VideoQualityPreset.valueOf(it) }.getOrNull() }
                 ?: VideoQualityPreset.P1080,
-            defaultAudioFormat = prefs[Keys.DEFAULT_AUDIO_FORMAT]
-                ?.let { runCatching { AudioFormat.valueOf(it) }.getOrNull() }
-                ?: AudioFormat.M4A,
             maxConcurrentDownloads = (prefs[Keys.MAX_CONCURRENT_DOWNLOADS] ?: 2).coerceIn(1, 3),
             useCookiesWhenAvailable = prefs[Keys.USE_COOKIES] ?: true,
             ytdlpChannel = prefs[Keys.YTDLP_CHANNEL]
@@ -48,10 +43,6 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setDefaultVideoQuality(preset: VideoQualityPreset) {
         context.settingsDataStore.edit { it[Keys.DEFAULT_VIDEO_QUALITY] = preset.name }
-    }
-
-    suspend fun setDefaultAudioFormat(format: AudioFormat) {
-        context.settingsDataStore.edit { it[Keys.DEFAULT_AUDIO_FORMAT] = format.name }
     }
 
     suspend fun setMaxConcurrentDownloads(count: Int) {

@@ -69,12 +69,12 @@ fun QueueScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "貼上影片連結",
+                        text = "貼上影片或照片連結",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "支援 YouTube、Instagram、Threads 公開影片，也可直接從原 App 點選「分享」至本程式。",
+                        text = "支援 YouTube、Instagram、Threads 公開影片與照片，也可直接從原 App 點選「分享」至本程式。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -200,7 +200,7 @@ private fun ActiveTaskCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${task.platform.displayName} · ${task.mode.displayName}",
+                        text = "${task.platform.displayName} · ${task.mediaCategory.displayName}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )

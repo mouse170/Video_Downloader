@@ -2,10 +2,9 @@ package dev.videodownloader.app.data.local
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
-import dev.videodownloader.app.domain.model.AudioFormat
-import dev.videodownloader.app.domain.model.DownloadMode
 import dev.videodownloader.app.domain.model.DownloadStatus
 import dev.videodownloader.app.domain.model.DownloadTask
+import dev.videodownloader.app.domain.model.MediaCategory
 import dev.videodownloader.app.domain.model.Platform
 import dev.videodownloader.app.domain.model.VideoQualityPreset
 
@@ -17,9 +16,8 @@ data class DownloadEntity(
     val title: String,
     val uploader: String?,
     val thumbnailUrl: String?,
-    val mode: String,
+    val mediaCategory: String,
     val qualityPreset: String,
-    val audioFormat: String,
     val selectedFormatId: String?,
     val status: String,
     val progress: Float,
@@ -39,9 +37,8 @@ data class DownloadEntity(
         title = title,
         uploader = uploader,
         thumbnailUrl = thumbnailUrl,
-        mode = runCatching { DownloadMode.valueOf(mode) }.getOrDefault(DownloadMode.VIDEO),
+        mediaCategory = runCatching { MediaCategory.valueOf(mediaCategory) }.getOrDefault(MediaCategory.VIDEO),
         qualityPreset = runCatching { VideoQualityPreset.valueOf(qualityPreset) }.getOrDefault(VideoQualityPreset.P1080),
-        audioFormat = runCatching { AudioFormat.valueOf(audioFormat) }.getOrDefault(AudioFormat.M4A),
         selectedFormatId = selectedFormatId,
         status = runCatching { DownloadStatus.valueOf(status) }.getOrDefault(DownloadStatus.FAILED),
         progress = progress,
@@ -63,9 +60,8 @@ data class DownloadEntity(
             title = task.title,
             uploader = task.uploader,
             thumbnailUrl = task.thumbnailUrl,
-            mode = task.mode.name,
+            mediaCategory = task.mediaCategory.name,
             qualityPreset = task.qualityPreset.name,
-            audioFormat = task.audioFormat.name,
             selectedFormatId = task.selectedFormatId,
             status = task.status.name,
             progress = task.progress,

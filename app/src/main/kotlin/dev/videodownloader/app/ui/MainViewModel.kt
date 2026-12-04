@@ -6,9 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.yausername.youtubedl_android.YoutubeDL
 import dev.videodownloader.app.AppContainer
 import dev.videodownloader.app.domain.model.AppSettings
-import dev.videodownloader.app.domain.model.AudioFormat
-import dev.videodownloader.app.domain.model.DownloadMode
 import dev.videodownloader.app.domain.model.DownloadTask
+import dev.videodownloader.app.domain.model.MediaCategory
 import dev.videodownloader.app.domain.model.MediaFormatOption
 import dev.videodownloader.app.domain.model.MediaProbeResult
 import dev.videodownloader.app.domain.model.UrlParser
@@ -103,13 +102,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun quickDownloadDefault(rawInput: String = _urlInput.value, onEnqueued: () -> Unit = {}) {
         val url = UrlParser.extractUrl(rawInput) ?: return
         val currentSettings = settings.value
+        val currentProbe = (_probeState.value as? ProbeUiState.Ready)?.result?.takeIf { it.url == url }
         viewModelScope.launch {
             container.downloadRepository.enqueueDownload(
                 url = url,
-                probe = (_probeState.value as? ProbeUiState.Ready)?.result?.takeIf { it.url == url },
-                mode = DownloadMode.VIDEO,
-                qualityPreset = currentSettings.defaultVideoQuality,
-                audioFormat = currentSettings.defaultAudioFormat
+                probe = currentProbe,
+                mediaCategory = currentProbe?.mediaCategory ?: MediaCategory.VIDEO,
+                qualityPreset = currentSettings.defaultVideoQuality
             )
             _urlInput.value = ""
             _probeState.value = ProbeUiState.Idle
@@ -128,9 +127,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             container.downloadRepository.enqueueDownload(
                 url = url,
                 probe = probe,
-                mode = option.mode,
+                mediaCategory = option.mediaCategory,
                 qualityPreset = option.qualityPreset ?: currentSettings.defaultVideoQuality,
-                audioFormat = option.audioFormat ?: currentSettings.defaultAudioFormat,
                 selectedFormatId = option.rawFormatId
             )
             _urlInput.value = ""
@@ -157,10 +155,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setDefaultVideoQuality(preset: VideoQualityPreset) {
         viewModelScope.launch { container.settingsRepository.setDefaultVideoQuality(preset) }
-    }
-
-    fun setDefaultAudioFormat(format: AudioFormat) {
-        viewModelScope.launch { container.settingsRepository.setDefaultAudioFormat(format) }
     }
 
     fun setMaxConcurrentDownloads(count: Int) {

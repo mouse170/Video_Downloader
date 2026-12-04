@@ -45,9 +45,10 @@ interface DownloadDao {
         updatedAt: Long = System.currentTimeMillis()
     )
 
-    @Query("UPDATE download_tasks SET status = 'COMPLETED', progress = 1.0, statusLine = :statusLine, mediaStoreUri = :mediaStoreUri, savedFileCount = :savedFileCount, displayName = :displayName, errorMessage = NULL, needsCookieHint = 0, updatedAt = :updatedAt WHERE id = :id")
+    @Query("UPDATE download_tasks SET status = 'COMPLETED', progress = 1.0, mediaCategory = :mediaCategory, statusLine = :statusLine, mediaStoreUri = :mediaStoreUri, savedFileCount = :savedFileCount, displayName = :displayName, errorMessage = NULL, needsCookieHint = 0, updatedAt = :updatedAt WHERE id = :id")
     suspend fun markCompleted(
         id: String,
+        mediaCategory: String,
         statusLine: String,
         mediaStoreUri: String?,
         savedFileCount: Int,

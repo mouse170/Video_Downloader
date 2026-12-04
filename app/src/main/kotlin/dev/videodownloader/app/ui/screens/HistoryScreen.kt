@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
@@ -38,9 +39,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import dev.videodownloader.app.domain.model.DownloadMode
 import dev.videodownloader.app.domain.model.DownloadStatus
 import dev.videodownloader.app.domain.model.DownloadTask
+import dev.videodownloader.app.domain.model.MediaCategory
 
 @Composable
 fun HistoryScreen(
@@ -106,20 +107,20 @@ fun HistoryScreen(
                         if (uriStr.isNullOrBlank()) {
                             Toast.makeText(context, "找不到對應檔案 URI", Toast.LENGTH_SHORT).show()
                         } else {
-                            val mime = if (task.mode == DownloadMode.AUDIO) "audio/*" else "video/*"
+                            val mime = if (task.mediaCategory == MediaCategory.PHOTO) "image/*" else "video/*"
                             val intent = Intent(Intent.ACTION_VIEW).apply {
                                 setDataAndType(Uri.parse(uriStr), mime)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             runCatching { context.startActivity(intent) }
                                 .onFailure {
-                                    Toast.makeText(context, "系統找不到可開啟此檔案的播放器", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "系統找不到可開啟此檔案的檢視器", Toast.LENGTH_SHORT).show()
                                 }
                         }
                     },
                     onShare = {
                         val uriStr = task.mediaStoreUri ?: return@HistoryTaskCard
-                        val mime = if (task.mode == DownloadMode.AUDIO) "audio/*" else "video/*"
+                        val mime = if (task.mediaCategory == MediaCategory.PHOTO) "image/*" else "video/*"
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = mime
                             putExtra(Intent.EXTRA_STREAM, Uri.parse(uriStr))
@@ -216,7 +217,14 @@ private fun HistoryTaskCard(
             ) {
                 if (task.status == DownloadStatus.COMPLETED && !task.mediaStoreUri.isNullOrBlank()) {
                     IconButton(onClick = onOpen) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "系統播放器開啟")
+                        Icon(
+                            imageVector = if (task.mediaCategory == MediaCategory.PHOTO) {
+                                Icons.Rounded.Image
+                            } else {
+                                Icons.Rounded.PlayArrow
+                            },
+                            contentDescription = "系統檢視器開啟"
+                        )
                     }
                     IconButton(onClick = onShare) {
                         Icon(Icons.Rounded.Share, contentDescription = "分享檔案")

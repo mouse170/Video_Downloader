@@ -10,29 +10,30 @@ import java.io.IOException
 
 data class SavedMediaResult(
     val uri: Uri,
-    val displayName: String
+    val displayName: String,
+    val isImage: Boolean
 )
 
 class MediaStoreSaver(private val context: Context) {
 
     fun saveToMediaStore(
         sourceFile: File,
-        desiredBaseName: String,
-        isAudio: Boolean
+        desiredBaseName: String
     ): SavedMediaResult {
-        val ext = sourceFile.extension.ifBlank { if (isAudio) "m4a" else "mp4" }
+        val ext = sourceFile.extension.ifBlank { "mp4" }
+        val isImage = FileNameSanitizer.isImageExtension(ext)
         val safeBase = FileNameSanitizer.sanitize(desiredBaseName)
         val displayName = "$safeBase.$ext"
-        val mimeType = FileNameSanitizer.mimeTypeForExtension(ext, isAudio)
+        val mimeType = FileNameSanitizer.mimeTypeForExtension(ext)
 
-        val collectionUri = if (isAudio) {
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val collectionUri = if (isImage) {
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         } else {
             MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
 
-        val relativePath = if (isAudio) {
-            "${Environment.DIRECTORY_MUSIC}/VideoDownloader"
+        val relativePath = if (isImage) {
+            "${Environment.DIRECTORY_PICTURES}/VideoDownloader"
         } else {
             "${Environment.DIRECTORY_MOVIES}/VideoDownloader"
         }
@@ -60,7 +61,7 @@ class MediaStoreSaver(private val context: Context) {
             }
             resolver.update(targetUri, publishValues, null, null)
 
-            return SavedMediaResult(uri = targetUri, displayName = displayName)
+            return SavedMediaResult(uri = targetUri, displayName = displayName, isImage = isImage)
         } catch (e: Exception) {
             runCatching { resolver.delete(targetUri, null, null) }
             throw e

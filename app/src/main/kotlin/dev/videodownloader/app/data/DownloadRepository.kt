@@ -3,10 +3,9 @@ package dev.videodownloader.app.data
 import android.content.Context
 import dev.videodownloader.app.data.local.DownloadDao
 import dev.videodownloader.app.data.local.DownloadEntity
-import dev.videodownloader.app.domain.model.AudioFormat
-import dev.videodownloader.app.domain.model.DownloadMode
 import dev.videodownloader.app.domain.model.DownloadStatus
 import dev.videodownloader.app.domain.model.DownloadTask
+import dev.videodownloader.app.domain.model.MediaCategory
 import dev.videodownloader.app.domain.model.MediaProbeResult
 import dev.videodownloader.app.domain.model.UrlParser
 import dev.videodownloader.app.domain.model.VideoQualityPreset
@@ -30,15 +29,14 @@ class DownloadRepository(
     suspend fun enqueueDownload(
         url: String,
         probe: MediaProbeResult?,
-        mode: DownloadMode,
+        mediaCategory: MediaCategory,
         qualityPreset: VideoQualityPreset,
-        audioFormat: AudioFormat,
         selectedFormatId: String? = null
     ): String {
         val now = System.currentTimeMillis()
         val id = UUID.randomUUID().toString()
         val platform = probe?.platform ?: UrlParser.detectPlatform(url)
-        val title = probe?.title ?: "${platform.displayName} 影片"
+        val title = probe?.title ?: "${platform.displayName} 媒體"
 
         val entity = DownloadEntity(
             id = id,
@@ -47,9 +45,8 @@ class DownloadRepository(
             title = title,
             uploader = probe?.uploader,
             thumbnailUrl = probe?.thumbnailUrl,
-            mode = mode.name,
+            mediaCategory = mediaCategory.name,
             qualityPreset = qualityPreset.name,
-            audioFormat = audioFormat.name,
             selectedFormatId = selectedFormatId,
             status = DownloadStatus.QUEUED.name,
             progress = 0f,

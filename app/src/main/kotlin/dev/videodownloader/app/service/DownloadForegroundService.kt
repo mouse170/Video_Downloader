@@ -15,9 +15,9 @@ import androidx.core.content.ContextCompat
 import dev.videodownloader.app.MainActivity
 import dev.videodownloader.app.R
 import dev.videodownloader.app.VideoDownloaderApp
-import dev.videodownloader.app.domain.model.DownloadMode
 import dev.videodownloader.app.domain.model.DownloadStatus
 import dev.videodownloader.app.domain.model.DownloadTask
+import dev.videodownloader.app.domain.model.MediaCategory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -141,7 +141,6 @@ class DownloadForegroundService : Service() {
             ) { progress, etaSeconds, line ->
                 val now = System.currentTimeMillis()
                 val isMuxing = line.contains("[Merger]", ignoreCase = true) ||
-                    line.contains("[ExtractAudio]", ignoreCase = true) ||
                     line.contains("ffmpeg", ignoreCase = true)
 
                 if (now - lastUpdateMs >= 350L || isMuxing || progress >= 0.99f) {
@@ -168,17 +167,16 @@ class DownloadForegroundService : Service() {
             }
 
             if (files.isEmpty()) {
-                throw IllegalStateException("找不到下載完成的媒體檔案，可能該貼文不含可下載影片。")
+                throw IllegalStateException("找不到下載完成的影片或照片檔案，可能該貼文不含可下載媒體。")
             }
 
             dao.updateProgress(
                 id = initialTask.id,
                 status = DownloadStatus.MUXING.name,
                 progress = 0.98f,
-                statusLine = "寫入系統媒體庫..."
+                statusLine = "寫入系統相簿..."
             )
 
-            val isAudio = initialTask.mode == DownloadMode.AUDIO
             val savedResults = files.mapIndexed { index, file ->
                 val baseName = if (files.size > 1) {
                     "${initialTask.title}_${index + 1}"
@@ -187,20 +185,34 @@ class DownloadForegroundService : Service() {
                 }
                 container.mediaStoreSaver.saveToMediaStore(
                     sourceFile = file,
-                    desiredBaseName = baseName,
-                    isAudio = isAudio
+                    desiredBaseName = baseName
                 )
             }
 
+            val savedImages = savedResults.count { it.isImage }
+            val savedVideos = savedResults.size - savedImages
+            val resolvedCategory = when {
+                savedVideos > 0 && savedImages > 0 -> MediaCategory.MIXED
+                savedImages > 0 -> MediaCategory.PHOTO
+                else -> MediaCategory.VIDEO
+            }
+
             val firstSaved = savedResults.first()
-            val summaryLine = if (savedResults.size > 1) {
-                "已完成（共儲存 ${savedResults.size} 個檔案）"
-            } else {
-                "已儲存至${if (isAudio) "音樂" else "相簿"}：${firstSaved.displayName}"
+            val summaryLine = when {
+                savedResults.size > 1 -> {
+                    val detail = buildList {
+                        if (savedVideos > 0) add("$savedVideos 段影片")
+                        if (savedImages > 0) add("$savedImages 張照片")
+                    }.joinToString("、")
+                    "已完成（共儲存 $detail）"
+                }
+                firstSaved.isImage -> "已儲存照片至相簿：${firstSaved.displayName}"
+                else -> "已儲存影片至相簿：${firstSaved.displayName}"
             }
 
             dao.markCompleted(
                 id = initialTask.id,
+                mediaCategory = resolvedCategory.name,
                 statusLine = summaryLine,
                 mediaStoreUri = firstSaved.uri.toString(),
                 savedFileCount = savedResults.size,

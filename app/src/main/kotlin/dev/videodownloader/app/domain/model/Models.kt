@@ -9,9 +9,10 @@ enum class Platform(val displayName: String) {
     OTHER("其他")
 }
 
-enum class DownloadMode(val displayName: String) {
-    VIDEO("影片 MP4"),
-    AUDIO("純音訊")
+enum class MediaCategory(val displayName: String) {
+    VIDEO("影片"),
+    PHOTO("照片"),
+    MIXED("影片與照片")
 }
 
 enum class VideoQualityPreset(val displayName: String, val maxHeight: Int?) {
@@ -19,11 +20,6 @@ enum class VideoQualityPreset(val displayName: String, val maxHeight: Int?) {
     P1080("1080p", 1080),
     P720("720p", 720),
     P480("480p", 480)
-}
-
-enum class AudioFormat(val displayName: String, val ext: String, val mimeType: String) {
-    M4A("M4A (推薦)", "m4a", "audio/mp4"),
-    MP3("MP3", "mp3", "audio/mpeg")
 }
 
 enum class YtdlpChannel(val displayName: String) {
@@ -48,11 +44,9 @@ data class MediaFormatOption(
     val id: String,
     val label: String,
     val detail: String,
-    val mode: DownloadMode,
+    val mediaCategory: MediaCategory,
     val qualityPreset: VideoQualityPreset? = null,
-    val audioFormat: AudioFormat? = null,
-    val rawFormatId: String? = null,
-    val fileSizeBytes: Long? = null
+    val rawFormatId: String? = null
 )
 
 data class MediaProbeResult(
@@ -62,8 +56,9 @@ data class MediaProbeResult(
     val uploader: String?,
     val thumbnailUrl: String?,
     val durationSeconds: Long?,
-    val itemCount: Int = 1,
-    val isCarousel: Boolean = false,
+    val mediaCategory: MediaCategory = MediaCategory.VIDEO,
+    val videoCount: Int = 1,
+    val photoCount: Int = 0,
     val formatOptions: List<MediaFormatOption>
 )
 
@@ -74,9 +69,8 @@ data class DownloadTask(
     val title: String,
     val uploader: String?,
     val thumbnailUrl: String?,
-    val mode: DownloadMode,
+    val mediaCategory: MediaCategory,
     val qualityPreset: VideoQualityPreset,
-    val audioFormat: AudioFormat,
     val selectedFormatId: String?,
     val status: DownloadStatus,
     val progress: Float,
@@ -92,7 +86,6 @@ data class DownloadTask(
 
 data class AppSettings(
     val defaultVideoQuality: VideoQualityPreset = VideoQualityPreset.P1080,
-    val defaultAudioFormat: AudioFormat = AudioFormat.M4A,
     val maxConcurrentDownloads: Int = 2,
     val useCookiesWhenAvailable: Boolean = true,
     val ytdlpChannel: YtdlpChannel = YtdlpChannel.STABLE

@@ -1,6 +1,7 @@
 package dev.videodownloader.app
 
 import dev.videodownloader.app.core.ThreadsExtractor
+import dev.videodownloader.app.domain.model.MediaCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -66,7 +67,54 @@ class ThreadsExtractorTest {
         assertNotNull(parsed)
         assertEquals("測試 Threads 影片標題", parsed!!.title)
         assertEquals("mouse_170", parsed.uploader)
-        assertEquals(listOf("https://cdn.example.com/hd.mp4"), parsed.videoUrls)
+        assertEquals(MediaCategory.VIDEO, parsed.mediaCategory)
+        assertEquals(listOf("https://cdn.example.com/hd.mp4"), parsed.mediaItems.map { it.url })
+    }
+
+    @Test
+    fun parseThreadsHtml_extractsMixedPhotoAndVideoCarousel() {
+        val html = """
+            <html>
+              <body>
+                <script type="application/json" data-sjs>
+                {
+                  "post": {
+                    "code": "DgaMix777",
+                    "caption": {"text": "混合輪播貼文"},
+                    "user": {"username": "mouse_170"},
+                    "carousel_media": [
+                      {
+                        "image_versions2": {
+                          "candidates": [
+                            {"url": "https://cdn.example.com/photo_low.jpg", "width": 640, "height": 640},
+                            {"url": "https://cdn.example.com/photo_hd.jpg", "width": 1440, "height": 1440}
+                          ]
+                        }
+                      },
+                      {
+                        "video_versions": [
+                          {"url": "https://cdn.example.com/clip_hd.mp4", "width": 1080, "height": 1920}
+                        ]
+                      }
+                    ]
+                  }
+                }
+                </script>
+              </body>
+            </html>
+        """.trimIndent()
+
+        val url = "https://www.threads.com/@mouse_170/post/DgaMix777"
+        val parsed = ThreadsExtractor.parseThreadsHtml(html, "DgaMix777", url)
+
+        assertNotNull(parsed)
+        assertEquals(MediaCategory.MIXED, parsed!!.mediaCategory)
+        assertEquals(1, parsed.photoCount)
+        assertEquals(1, parsed.videoCount)
+        assertEquals(
+            listOf("https://cdn.example.com/photo_hd.jpg", "https://cdn.example.com/clip_hd.mp4"),
+            parsed.mediaItems.map { it.url }
+        )
     }
 
     @Test
@@ -91,6 +139,7 @@ class ThreadsExtractorTest {
 
         assertNotNull(parsed)
         assertEquals("Embed 影片測試", parsed!!.title)
-        assertEquals(listOf("https://cdn.example.com/embed_video.mp4?a=1&b=2"), parsed.videoUrls)
+        assertEquals(MediaCategory.VIDEO, parsed.mediaCategory)
+        assertEquals(listOf("https://cdn.example.com/embed_video.mp4?a=1&b=2"), parsed.mediaItems.map { it.url })
     }
 }
