@@ -49,6 +49,13 @@ data class MediaFormatOption(
     val rawFormatId: String? = null
 )
 
+data class CarouselMediaItem(
+    val index: Int,
+    val mediaUrl: String,
+    val thumbnailUrl: String?,
+    val isImage: Boolean
+)
+
 data class MediaProbeResult(
     val url: String,
     val platform: Platform,
@@ -59,6 +66,7 @@ data class MediaProbeResult(
     val mediaCategory: MediaCategory = MediaCategory.VIDEO,
     val videoCount: Int = 1,
     val photoCount: Int = 0,
+    val carouselItems: List<CarouselMediaItem> = emptyList(),
     val formatOptions: List<MediaFormatOption>
 )
 
@@ -113,5 +121,11 @@ object UrlParser {
     fun isSupportedUrl(url: String): Boolean {
         val platform = detectPlatform(url)
         return platform == Platform.YOUTUBE || platform == Platform.INSTAGRAM || platform == Platform.THREADS
+    }
+
+    fun isInstagramReel(url: String): Boolean {
+        if (detectPlatform(url) != Platform.INSTAGRAM) return false
+        val path = runCatching { URI(url).path?.lowercase().orEmpty() }.getOrDefault(url.lowercase())
+        return path.contains("/reel/") || path.contains("/reels/")
     }
 }

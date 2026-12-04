@@ -142,4 +142,34 @@ class ThreadsExtractorTest {
         assertEquals(MediaCategory.VIDEO, parsed.mediaCategory)
         assertEquals(listOf("https://cdn.example.com/embed_video.mp4?a=1&b=2"), parsed.mediaItems.map { it.url })
     }
+
+    @Test
+    fun parseMetaHtml_instagramReelNeverFallsBackToCoverPhoto() {
+        val coverOnlyHtml = """
+            <html>
+              <head>
+                <meta property="og:image" content="https://cdn.example.com/reel_cover.jpg" />
+              </head>
+              <body></body>
+            </html>
+        """.trimIndent()
+
+        val reelUrl = "https://www.instagram.com/reel/C9ReelTest123/"
+        val parsed = ThreadsExtractor.parseMetaHtml(
+            html = coverOnlyHtml,
+            shortcode = "C9ReelTest123",
+            originalUrl = reelUrl,
+            platform = dev.videodownloader.app.domain.model.Platform.INSTAGRAM,
+            videoOnly = true
+        )
+        org.junit.Assert.assertNull(parsed)
+        org.junit.Assert.assertTrue(dev.videodownloader.app.domain.model.UrlParser.isInstagramReel(reelUrl))
+    }
+
+    @Test
+    fun carouselIndexEncoding_roundTripsSelectedIndices() {
+        val encoded = ThreadsExtractor.encodeSelectedIndices(setOf(4, 0, 2))
+        assertEquals("indices:0,2,4", encoded)
+        assertEquals(setOf(0, 2, 4), ThreadsExtractor.parseSelectedIndices(encoded))
+    }
 }

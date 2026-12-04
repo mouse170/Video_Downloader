@@ -61,6 +61,12 @@ class ShareReceiverActivity : ComponentActivity() {
                             finish()
                         }
                     },
+                    onSelectCarouselItems = { probe, selectedIndices ->
+                        viewModel.enqueueSelectedCarouselItems(probe, selectedIndices) {
+                            Toast.makeText(this, "已加入下載佇列（共 ${selectedIndices.size} 項）", Toast.LENGTH_SHORT).show()
+                            finish()
+                        }
+                    },
                     onRetryProbe = { url ->
                         viewModel.probeUrl(url)
                     }

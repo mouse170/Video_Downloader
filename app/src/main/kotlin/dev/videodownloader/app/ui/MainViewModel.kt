@@ -137,6 +137,35 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun enqueueSelectedCarouselItems(
+        probe: MediaProbeResult,
+        selectedIndices: Set<Int>,
+        onEnqueued: () -> Unit = {}
+    ) {
+        if (selectedIndices.isEmpty()) return
+        val selectedItems = probe.carouselItems.filter { it.index in selectedIndices }
+        val videoCount = selectedItems.count { !it.isImage }
+        val photoCount = selectedItems.count { it.isImage }
+        val category = when {
+            videoCount > 0 && photoCount > 0 -> MediaCategory.MIXED
+            photoCount > 0 -> MediaCategory.PHOTO
+            else -> MediaCategory.VIDEO
+        }
+        val encoded = dev.videodownloader.app.core.ThreadsExtractor.encodeSelectedIndices(selectedIndices)
+        viewModelScope.launch {
+            container.downloadRepository.enqueueDownload(
+                url = probe.url,
+                probe = probe,
+                mediaCategory = category,
+                qualityPreset = VideoQualityPreset.BEST,
+                selectedFormatId = encoded
+            )
+            _urlInput.value = ""
+            _probeState.value = ProbeUiState.Idle
+            onEnqueued()
+        }
+    }
+
     fun retryTask(taskId: String) {
         viewModelScope.launch { container.downloadRepository.retryTask(taskId) }
     }

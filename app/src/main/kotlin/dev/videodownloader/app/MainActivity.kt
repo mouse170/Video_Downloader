@@ -192,6 +192,9 @@ private fun MainAppScaffold(
         onSelectFormat = { url, probe, option ->
             viewModel.enqueueFormatOption(url, probe, option, onEnqueued = onNotifyEnqueued)
         },
+        onSelectCarouselItems = { probe, selectedIndices ->
+            viewModel.enqueueSelectedCarouselItems(probe, selectedIndices, onEnqueued = onNotifyEnqueued)
+        },
         onRetryProbe = { url -> viewModel.probeUrl(url) }
     )
 }

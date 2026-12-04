@@ -55,8 +55,19 @@ class ExtractorEngine(
 
     suspend fun probeUrl(url: String, useCookies: Boolean): MediaProbeResult = withContext(Dispatchers.IO) {
         val platform = UrlParser.detectPlatform(url)
+        val isIgReel = UrlParser.isInstagramReel(url)
+
         if (platform == Platform.THREADS) {
             return@withContext metaExtractor.probe(url, useCookies)
+        }
+
+        // For non-Reel Instagram posts (/p/), probe with Meta extractor first so multi-photo / mixed carousels
+        // expose all slides with thumbnails for user selection.
+        if (platform == Platform.INSTAGRAM && !isIgReel) {
+            val metaProbe = runCatching { metaExtractor.probe(url, useCookies) }
+            if (metaProbe.isSuccess) {
+                return@withContext metaProbe.getOrThrow()
+            }
         }
 
         ensureInitialized()
@@ -136,7 +147,8 @@ class ExtractorEngine(
             task.mediaCategory == MediaCategory.PHOTO ||
             task.mediaCategory == MediaCategory.MIXED ||
             task.selectedFormatId == ThreadsExtractor.FORMAT_PHOTOS_ONLY ||
-            task.selectedFormatId == ThreadsExtractor.FORMAT_VIDEOS_ONLY
+            task.selectedFormatId == ThreadsExtractor.FORMAT_VIDEOS_ONLY ||
+            task.selectedFormatId?.startsWith(ThreadsExtractor.FORMAT_INDICES_PREFIX) == true
         ) {
             val resolved = metaExtractor.resolvePost(task.sourceUrl, useCookies)
             return@withContext metaExtractor.downloadMedia(
