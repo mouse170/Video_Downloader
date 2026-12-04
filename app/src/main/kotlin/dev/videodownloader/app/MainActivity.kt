@@ -175,8 +175,6 @@ private fun MainAppScaffold(
                 onToggleUseCookies = viewModel::setUseCookies,
                 onSelectChannel = viewModel::setYtdlpChannel,
                 onUpdateCore = viewModel::updateYtdlpCore,
-                onInspectLiveCookies = viewModel::inspectLiveWebViewCookies,
-                onSaveWebViewCookies = viewModel::saveCookiesFromWebView,
                 onClearCookies = viewModel::clearCookies,
                 modifier = Modifier.padding(innerPadding)
             )
