@@ -93,9 +93,10 @@ dependencies {
     // DataStore Preferences
     implementation(libs.androidx.datastore.preferences)
 
-    // Coil Image Loading
+    // Coil Image Loading & Networking
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.okhttp)
 
     // yt-dlp + FFmpeg on-device engine
     implementation(libs.youtubedl.library)
@@ -104,6 +105,7 @@ dependencies {
     // Unit tests
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation("org.json:json:20240303")
 
     // Instrumented tests
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

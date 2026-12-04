@@ -23,6 +23,7 @@ class ExtractorEngine(
     private val context: Context,
     private val cookieStore: CookieStore
 ) {
+    private val threadsExtractor = ThreadsExtractor(cookieStore)
     private val initMutex = Mutex()
     @Volatile
     private var initialized = false
@@ -54,8 +55,12 @@ class ExtractorEngine(
     }
 
     suspend fun probeUrl(url: String, useCookies: Boolean): MediaProbeResult = withContext(Dispatchers.IO) {
-        ensureInitialized()
         val platform = UrlParser.detectPlatform(url)
+        if (platform == Platform.THREADS) {
+            return@withContext threadsExtractor.probe(url, useCookies)
+        }
+
+        ensureInitialized()
 
         val executeProbe: suspend (File?) -> MediaProbeResult = { cookieFile ->
             val request = YoutubeDLRequest(url).apply {
@@ -113,8 +118,44 @@ class ExtractorEngine(
         useCookies: Boolean,
         onProgress: (progress: Float, etaSeconds: Long, line: String) -> Unit
     ): List<File> = withContext(Dispatchers.IO) {
-        ensureInitialized()
         if (!outputDir.exists()) outputDir.mkdirs()
+
+        if (task.platform == Platform.THREADS) {
+            val resolved = threadsExtractor.resolvePost(task.sourceUrl, useCookies)
+            if (task.mode == DownloadMode.VIDEO) {
+                return@withContext threadsExtractor.downloadVideos(
+                    taskId = task.id,
+                    resolved = resolved,
+                    outputDir = outputDir,
+                    onProgress = onProgress
+                )
+            } else {
+                ensureInitialized()
+                resolved.videoUrls.forEachIndexed { index, directUrl ->
+                    val request = YoutubeDLRequest(directUrl).apply {
+                        val prefix = if (resolved.videoUrls.size > 1) "%02d_".format(index + 1) else ""
+                        val safeTitle = FileNameSanitizer.sanitize(resolved.title, maxBaseLength = 50)
+                        addOption("-o", File(outputDir, "$prefix$safeTitle.%(ext)s").absolutePath)
+                        addOption("--no-mtime")
+                        addOption("--newline")
+                        addOption("-x")
+                        addOption("--audio-format", task.audioFormat.ext)
+                        addOption("--audio-quality", "0")
+                    }
+                    YoutubeDL.getInstance().execute(request, task.id) { progress, etaInSeconds, line ->
+                        val normalized = ((index + (progress / 100f).coerceIn(0f, 1f)) / resolved.videoUrls.size.toFloat())
+                            .coerceIn(0f, 1f)
+                        onProgress(normalized, etaInSeconds, line.orEmpty())
+                    }
+                }
+                return@withContext outputDir.listFiles()
+                    ?.filter { it.isFile && it.length() > 0L && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
+                    ?.sortedBy { it.name }
+                    .orEmpty()
+            }
+        }
+
+        ensureInitialized()
 
         val runDownload: suspend (File?) -> List<File> = { cookieFile ->
             val request = YoutubeDLRequest(task.sourceUrl).apply {
@@ -174,7 +215,9 @@ class ExtractorEngine(
     }
 
     fun cancelProcess(taskId: String): Boolean {
-        return runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }.getOrDefault(false)
+        val canceledHttp = threadsExtractor.cancel(taskId)
+        val canceledYtdlp = runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }.getOrDefault(false)
+        return canceledHttp || canceledYtdlp
     }
 
     fun isLikelyCookieOrRateLimitError(message: String?): Boolean {

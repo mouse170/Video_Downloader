@@ -77,6 +77,26 @@ class CookieStore(private val context: Context) {
         _hasSavedCookies.value = false
     }
 
+    suspend fun getCookieHeaderForDomains(targetDomains: List<String>): String? = withContext(Dispatchers.IO) {
+        val plainBytes = readDecrypted() ?: return@withContext null
+        val text = plainBytes.toString(Charsets.UTF_8)
+        val pairs = linkedMapOf<String, String>()
+        text.lineSequence()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .forEach { line ->
+                val parts = line.split('\t')
+                if (parts.size >= 7) {
+                    val domain = parts[0].lowercase()
+                    val name = parts[5].trim()
+                    val value = parts[6].trim()
+                    if (name.isNotEmpty() && targetDomains.any { domain.contains(it.lowercase()) }) {
+                        pairs[name] = value
+                    }
+                }
+            }
+        if (pairs.isEmpty()) null else pairs.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
     suspend fun <T> withTempCookieFile(block: suspend (File?) -> T): T {
         val plainBytes = withContext(Dispatchers.IO) { readDecrypted() }
         if (plainBytes == null) {
