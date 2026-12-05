@@ -26,6 +26,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
             ndk {
                 abiFilters += listOf("arm64-v8a")
             }
