@@ -30,7 +30,7 @@ class SettingsRepository(private val context: Context) {
         AppSettings(
             defaultVideoQuality = prefs[Keys.DEFAULT_VIDEO_QUALITY]
                 ?.let { runCatching { VideoQualityPreset.valueOf(it) }.getOrNull() }
-                ?: VideoQualityPreset.P1080,
+                ?: VideoQualityPreset.BEST,
             maxConcurrentDownloads = (prefs[Keys.MAX_CONCURRENT_DOWNLOADS] ?: 2).coerceIn(1, 3),
             useCookiesWhenAvailable = prefs[Keys.USE_COOKIES] ?: true,
             ytdlpChannel = prefs[Keys.YTDLP_CHANNEL]

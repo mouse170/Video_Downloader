@@ -16,7 +16,7 @@ enum class MediaCategory(val displayName: String) {
 }
 
 enum class VideoQualityPreset(val displayName: String, val maxHeight: Int?) {
-    BEST("最高畫質", null),
+    BEST("原始檔案", null),
     P1080("1080p", 1080),
     P720("720p", 720),
     P480("480p", 480)
@@ -93,7 +93,7 @@ data class DownloadTask(
 )
 
 data class AppSettings(
-    val defaultVideoQuality: VideoQualityPreset = VideoQualityPreset.P1080,
+    val defaultVideoQuality: VideoQualityPreset = VideoQualityPreset.BEST,
     val maxConcurrentDownloads: Int = 2,
     val useCookiesWhenAvailable: Boolean = true,
     val ytdlpChannel: YtdlpChannel = YtdlpChannel.STABLE

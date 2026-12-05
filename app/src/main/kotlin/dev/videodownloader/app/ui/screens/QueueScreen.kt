@@ -38,6 +38,7 @@ import dev.videodownloader.app.domain.model.AppSettings
 import dev.videodownloader.app.domain.model.DownloadStatus
 import dev.videodownloader.app.domain.model.DownloadTask
 import dev.videodownloader.app.domain.model.UrlParser
+import dev.videodownloader.app.domain.model.VideoQualityPreset
 
 @Composable
 fun QueueScreen(
@@ -135,7 +136,13 @@ fun QueueScreen(
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("預設下載 (${settings.defaultVideoQuality.displayName})")
+                            Text(
+                                if (settings.defaultVideoQuality == VideoQualityPreset.BEST) {
+                                    "下載原始檔案"
+                                } else {
+                                    "下載 (${settings.defaultVideoQuality.displayName})"
+                                }
+                            )
                         }
                     }
                 }

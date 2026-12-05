@@ -38,7 +38,7 @@ data class DownloadEntity(
         uploader = uploader,
         thumbnailUrl = thumbnailUrl,
         mediaCategory = runCatching { MediaCategory.valueOf(mediaCategory) }.getOrDefault(MediaCategory.VIDEO),
-        qualityPreset = runCatching { VideoQualityPreset.valueOf(qualityPreset) }.getOrDefault(VideoQualityPreset.P1080),
+        qualityPreset = runCatching { VideoQualityPreset.valueOf(qualityPreset) }.getOrDefault(VideoQualityPreset.BEST),
         selectedFormatId = selectedFormatId,
         status = runCatching { DownloadStatus.valueOf(status) }.getOrDefault(DownloadStatus.FAILED),
         progress = progress,

@@ -199,7 +199,7 @@ class ExtractorEngine(
                         val h = task.qualityPreset.maxHeight
                         "bestvideo[height<=$h][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=$h]+bestaudio/best[height<=$h]/best"
                     }
-                    else -> "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
+                    else -> "bestvideo+bestaudio/best"
                 }
                 addOption("-f", formatSelector)
                 addOption("--merge-output-format", "mp4")
@@ -273,8 +273,8 @@ class ExtractorEngine(
         list.add(
             MediaFormatOption(
                 id = "video_best",
-                label = "最高畫質 MP4",
-                detail = if (detectedHeights.isNotEmpty()) "最高 ${detectedHeights.first()}p（自動合併音軌）" else "自動選擇最佳畫質",
+                label = "原始檔案（最高畫質）",
+                detail = if (detectedHeights.isNotEmpty()) "最高 ${detectedHeights.first()}p 原始視訊與音軌" else "自動下載原始最高畫質",
                 mediaCategory = MediaCategory.VIDEO,
                 qualityPreset = VideoQualityPreset.BEST
             )

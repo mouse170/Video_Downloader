@@ -69,6 +69,7 @@ import dev.videodownloader.app.domain.model.MediaCategory
 import dev.videodownloader.app.domain.model.MediaFormatOption
 import dev.videodownloader.app.domain.model.MediaProbeResult
 import dev.videodownloader.app.domain.model.UrlParser
+import dev.videodownloader.app.domain.model.VideoQualityPreset
 import dev.videodownloader.app.ui.ProbeUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,7 +127,13 @@ fun FormatPickerSheet(
                     ) {
                         Icon(Icons.Rounded.Download, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("不等解析，依預設 (${settings.defaultVideoQuality.displayName}) 立即下載")
+                        Text(
+                            if (settings.defaultVideoQuality == VideoQualityPreset.BEST) {
+                                "不等解析，直接下載原始檔案"
+                            } else {
+                                "不等解析，依設定 (${settings.defaultVideoQuality.displayName}) 下載"
+                            }
+                        )
                     }
                 }
 
@@ -263,7 +270,11 @@ fun FormatPickerSheet(
                                 text = when (media.mediaCategory) {
                                     MediaCategory.PHOTO -> "立即下載原圖照片"
                                     MediaCategory.MIXED -> "立即下載全部影片與照片"
-                                    MediaCategory.VIDEO -> "依預設畫質 (${settings.defaultVideoQuality.displayName}) 立即下載"
+                                    MediaCategory.VIDEO -> if (settings.defaultVideoQuality == VideoQualityPreset.BEST) {
+                                        "立即下載原始檔案"
+                                    } else {
+                                        "依設定 (${settings.defaultVideoQuality.displayName}) 立即下載"
+                                    }
                                 }
                             )
                         }
