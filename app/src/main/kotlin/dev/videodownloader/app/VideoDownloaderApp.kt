@@ -1,6 +1,7 @@
 package dev.videodownloader.app
 
 import android.app.Application
+import dev.videodownloader.app.core.AppUpdateManager
 import dev.videodownloader.app.core.CookieStore
 import dev.videodownloader.app.core.ExtractorEngine
 import dev.videodownloader.app.core.MediaStoreSaver
@@ -19,6 +20,7 @@ class AppContainer(app: Application) {
     val mediaStoreSaver: MediaStoreSaver = MediaStoreSaver(app)
     val extractorEngine: ExtractorEngine = ExtractorEngine(app, cookieStore)
     val downloadRepository: DownloadRepository = DownloadRepository(app, database.downloadDao())
+    val appUpdateManager: AppUpdateManager = AppUpdateManager(app)
 }
 
 class VideoDownloaderApp : Application() {

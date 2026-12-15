@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,6 +24,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,8 +32,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.videodownloader.app.ui.AppUpdateUiState
 import dev.videodownloader.app.ui.MainViewModel
 import dev.videodownloader.app.ui.components.FormatPickerSheet
 import dev.videodownloader.app.ui.screens.HistoryScreen
@@ -96,6 +100,28 @@ private fun MainAppScaffold(
     val ytdlpVersion by viewModel.ytdlpVersion.collectAsStateWithLifecycle()
     val isUpdatingCore by viewModel.isUpdatingCore.collectAsStateWithLifecycle()
     val coreUpdateMessage by viewModel.coreUpdateMessage.collectAsStateWithLifecycle()
+    val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    val launchApkUpdate: (dev.videodownloader.app.core.GitHubReleaseInfo) -> Unit = { release ->
+        viewModel.downloadAndInstallAppUpdate(
+            release = release,
+            onLaunchIntent = { installIntent ->
+                runCatching { context.startActivity(installIntent) }
+                    .onFailure {
+                        Toast.makeText(context, "無法啟動系統安裝程式", Toast.LENGTH_SHORT).show()
+                    }
+            },
+            onNeedsInstallPermission = { settingsIntent ->
+                Toast.makeText(
+                    context,
+                    "請先開啟「安裝未知應用程式」權限，授權後再點一次安裝",
+                    Toast.LENGTH_LONG
+                ).show()
+                runCatching { context.startActivity(settingsIntent) }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -170,11 +196,14 @@ private fun MainAppScaffold(
                 ytdlpVersion = ytdlpVersion,
                 isUpdatingCore = isUpdatingCore,
                 coreUpdateMessage = coreUpdateMessage,
+                appUpdateState = appUpdateState,
                 onSelectVideoQuality = viewModel::setDefaultVideoQuality,
                 onSelectMaxConcurrent = viewModel::setMaxConcurrentDownloads,
                 onToggleUseCookies = viewModel::setUseCookies,
                 onSelectChannel = viewModel::setYtdlpChannel,
                 onUpdateCore = viewModel::updateYtdlpCore,
+                onCheckAppUpdate = { viewModel.checkForAppUpdate(silent = false) },
+                onDownloadAppUpdate = launchApkUpdate,
                 onClearCookies = viewModel::clearCookies,
                 modifier = Modifier.padding(innerPadding)
             )
@@ -196,4 +225,34 @@ private fun MainAppScaffold(
         },
         onRetryProbe = { url -> viewModel.probeUrl(url) }
     )
+
+    val availableUpdate = appUpdateState as? AppUpdateUiState.Available
+    if (availableUpdate != null && availableUpdate.showDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissUpdateDialog,
+            title = { Text("發現新版本 ${availableUpdate.release.tagName}") },
+            text = {
+                Text(
+                    availableUpdate.release.releaseNotes.ifBlank {
+                        "GitHub 已發布新版本（${availableUpdate.release.apkName}），是否立即下載並更新？"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.dismissUpdateDialog()
+                        launchApkUpdate(availableUpdate.release)
+                    }
+                ) {
+                    Text("立即更新")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissUpdateDialog) {
+                    Text("稍後")
+                }
+            }
+        )
+    }
 }

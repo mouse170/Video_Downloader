@@ -1,6 +1,7 @@
 package dev.videodownloader.app.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -30,21 +33,27 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.videodownloader.app.BuildConfig
 import dev.videodownloader.app.CookieLoginActivity
+import dev.videodownloader.app.core.AppUpdateManager
 import dev.videodownloader.app.core.CookieStatus
+import dev.videodownloader.app.core.GitHubReleaseInfo
 import dev.videodownloader.app.domain.model.AppSettings
 import dev.videodownloader.app.domain.model.VideoQualityPreset
 import dev.videodownloader.app.domain.model.YtdlpChannel
+import dev.videodownloader.app.ui.AppUpdateUiState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -57,11 +66,14 @@ fun SettingsScreen(
     ytdlpVersion: String,
     isUpdatingCore: Boolean,
     coreUpdateMessage: String?,
+    appUpdateState: AppUpdateUiState,
     onSelectVideoQuality: (VideoQualityPreset) -> Unit,
     onSelectMaxConcurrent: (Int) -> Unit,
     onToggleUseCookies: (Boolean) -> Unit,
     onSelectChannel: (YtdlpChannel) -> Unit,
     onUpdateCore: () -> Unit,
+    onCheckAppUpdate: () -> Unit,
+    onDownloadAppUpdate: (GitHubReleaseInfo) -> Unit,
     onClearCookies: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -242,6 +254,121 @@ fun SettingsScreen(
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("一鍵清除")
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsCard(title = "App 版本與 GitHub 更新") {
+                Text(
+                    text = "目前版本：v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = "更新來源：github.com/${AppUpdateManager.REPO_SLUG}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                when (appUpdateState) {
+                    AppUpdateUiState.Checking -> {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "正在向 GitHub Releases 檢查最新版本...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    is AppUpdateUiState.Downloading -> {
+                        LinearProgressIndicator(
+                            progress = { appUpdateState.progress },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "正在下載 ${appUpdateState.release.apkName} (${(appUpdateState.progress * 100).toInt()}%)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    is AppUpdateUiState.Available -> {
+                        Text(
+                            text = "發現新版本：${appUpdateState.release.tagName}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (appUpdateState.release.releaseNotes.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = appUpdateState.release.releaseNotes,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = { onDownloadAppUpdate(appUpdateState.release) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("下載並安裝 ${appUpdateState.release.tagName}")
+                        }
+                    }
+
+                    is AppUpdateUiState.UpToDate -> {
+                        Text(
+                            text = "目前已是最新版本（v${appUpdateState.currentVersion}）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    is AppUpdateUiState.Error -> {
+                        Text(
+                            text = appUpdateState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    AppUpdateUiState.Idle -> Unit
+                }
+
+                if (appUpdateState !is AppUpdateUiState.Checking &&
+                    appUpdateState !is AppUpdateUiState.Downloading
+                ) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onCheckAppUpdate,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("檢查 GitHub 更新")
+                        }
+                        TextButton(
+                            onClick = {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/${AppUpdateManager.REPO_SLUG}/releases")
+                                )
+                                runCatching { context.startActivity(intent) }
+                            }
+                        ) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Releases")
+                        }
                     }
                 }
             }

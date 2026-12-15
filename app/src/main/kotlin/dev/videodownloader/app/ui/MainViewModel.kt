@@ -1,11 +1,15 @@
 package dev.videodownloader.app.ui
 
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.yausername.youtubedl_android.YoutubeDL
 import dev.videodownloader.app.AppContainer
+import dev.videodownloader.app.BuildConfig
+import dev.videodownloader.app.core.AppUpdateCheckResult
 import dev.videodownloader.app.core.CookieStatus
+import dev.videodownloader.app.core.GitHubReleaseInfo
 import dev.videodownloader.app.domain.model.AppSettings
 import dev.videodownloader.app.domain.model.DownloadTask
 import dev.videodownloader.app.domain.model.MediaCategory
@@ -26,6 +30,15 @@ sealed interface ProbeUiState {
     data class Loading(val url: String) : ProbeUiState
     data class Ready(val result: MediaProbeResult) : ProbeUiState
     data class Error(val url: String, val message: String, val needsCookieHint: Boolean) : ProbeUiState
+}
+
+sealed interface AppUpdateUiState {
+    data object Idle : AppUpdateUiState
+    data object Checking : AppUpdateUiState
+    data class UpToDate(val currentVersion: String) : AppUpdateUiState
+    data class Available(val release: GitHubReleaseInfo, val showDialog: Boolean = true) : AppUpdateUiState
+    data class Downloading(val release: GitHubReleaseInfo, val progress: Float) : AppUpdateUiState
+    data class Error(val message: String) : AppUpdateUiState
 }
 
 class MainViewModel(private val container: AppContainer) : ViewModel() {
@@ -56,8 +69,12 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _isUpdatingCore = MutableStateFlow(false)
     val isUpdatingCore: StateFlow<Boolean> = _isUpdatingCore.asStateFlow()
 
+    private val _appUpdateState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
+    val appUpdateState: StateFlow<AppUpdateUiState> = _appUpdateState.asStateFlow()
+
     init {
         refreshCoreVersion()
+        checkForAppUpdate(silent = true)
     }
 
     fun onUrlInputChanged(text: String) {
@@ -240,6 +257,71 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clearCookies() {
         viewModelScope.launch { container.cookieStore.clearCookies() }
+    }
+
+    fun checkForAppUpdate(silent: Boolean = false) {
+        if (_appUpdateState.value is AppUpdateUiState.Checking ||
+            _appUpdateState.value is AppUpdateUiState.Downloading
+        ) return
+
+        if (!silent) {
+            _appUpdateState.value = AppUpdateUiState.Checking
+        }
+
+        viewModelScope.launch {
+            when (val result = container.appUpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)) {
+                is AppUpdateCheckResult.UpdateAvailable -> {
+                    _appUpdateState.value = AppUpdateUiState.Available(result.release, showDialog = true)
+                }
+                is AppUpdateCheckResult.UpToDate -> {
+                    _appUpdateState.value = if (silent) {
+                        AppUpdateUiState.Idle
+                    } else {
+                        AppUpdateUiState.UpToDate(result.currentVersion)
+                    }
+                }
+                is AppUpdateCheckResult.Error -> {
+                    _appUpdateState.value = if (silent) {
+                        AppUpdateUiState.Idle
+                    } else {
+                        AppUpdateUiState.Error(result.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        val current = _appUpdateState.value
+        if (current is AppUpdateUiState.Available) {
+            _appUpdateState.value = current.copy(showDialog = false)
+        }
+    }
+
+    fun downloadAndInstallAppUpdate(
+        release: GitHubReleaseInfo,
+        onLaunchIntent: (Intent) -> Unit,
+        onNeedsInstallPermission: (Intent) -> Unit
+    ) {
+        if (_appUpdateState.value is AppUpdateUiState.Downloading) return
+        _appUpdateState.value = AppUpdateUiState.Downloading(release, 0f)
+
+        viewModelScope.launch {
+            runCatching {
+                container.appUpdateManager.downloadApk(release) { progress ->
+                    _appUpdateState.value = AppUpdateUiState.Downloading(release, progress)
+                }
+            }.onSuccess { apkFile ->
+                _appUpdateState.value = AppUpdateUiState.Available(release, showDialog = false)
+                if (!container.appUpdateManager.canRequestPackageInstalls()) {
+                    onNeedsInstallPermission(container.appUpdateManager.buildUnknownSourcesSettingsIntent())
+                } else {
+                    onLaunchIntent(container.appUpdateManager.buildInstallIntent(apkFile))
+                }
+            }.onFailure { err ->
+                _appUpdateState.value = AppUpdateUiState.Error(err.message ?: "更新檔下載失敗")
+            }
+        }
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
