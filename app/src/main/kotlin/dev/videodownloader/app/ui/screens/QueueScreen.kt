@@ -75,7 +75,7 @@ fun QueueScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "支援 YouTube、Instagram、Threads 公開影片與照片，也可直接從原 App 點選「分享」至本程式。",
+                        text = "支援 YouTube、Facebook、Instagram、Threads 公開影片與照片，也可直接從原 App 點選「分享」至本程式。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -84,7 +84,7 @@ fun QueueScreen(
                         value = urlInput,
                         onValueChange = onUrlChange,
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("https://youtu.be/... 或 IG / Threads 連結") },
+                        placeholder = { Text("https://youtu.be/... 或 FB / IG / Threads 連結") },
                         singleLine = true,
                         trailingIcon = {
                             if (urlInput.isNotBlank()) {

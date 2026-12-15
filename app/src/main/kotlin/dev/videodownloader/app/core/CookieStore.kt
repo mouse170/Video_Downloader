@@ -20,10 +20,11 @@ import javax.crypto.spec.GCMParameterSpec
 data class CookieStatus(
     val hasInstagramSession: Boolean = false,
     val hasThreadsSession: Boolean = false,
+    val hasFacebookSession: Boolean = false,
     val totalCookieCount: Int = 0,
     val lastUpdatedAt: Long? = null
 ) {
-    val hasAnySession: Boolean get() = hasInstagramSession || hasThreadsSession
+    val hasAnySession: Boolean get() = hasInstagramSession || hasThreadsSession || hasFacebookSession
     val hasSavedFile: Boolean get() = totalCookieCount > 0
 }
 
@@ -46,16 +47,22 @@ class CookieStore(private val context: Context) {
         val igPairs = parseCookieHeader(cookieManager.getCookie("https://www.instagram.com"))
         val threadsComPairs = parseCookieHeader(cookieManager.getCookie("https://www.threads.com"))
         val threadsNetPairs = parseCookieHeader(cookieManager.getCookie("https://www.threads.net"))
+        val fbPairs = parseCookieHeader(cookieManager.getCookie("https://www.facebook.com"))
+        val mFbPairs = parseCookieHeader(cookieManager.getCookie("https://m.facebook.com"))
 
         val hasIgSession = igPairs.containsKey("sessionid") && igPairs["sessionid"]?.isNotBlank() == true
         val hasThreadsSession =
             (threadsComPairs.containsKey("sessionid") && threadsComPairs["sessionid"]?.isNotBlank() == true) ||
                 (threadsNetPairs.containsKey("sessionid") && threadsNetPairs["sessionid"]?.isNotBlank() == true)
+        val hasFbSession =
+            (fbPairs["c_user"]?.isNotBlank() == true && fbPairs["xs"]?.isNotBlank() == true) ||
+                (mFbPairs["c_user"]?.isNotBlank() == true && mFbPairs["xs"]?.isNotBlank() == true)
 
         return CookieStatus(
             hasInstagramSession = hasIgSession,
             hasThreadsSession = hasThreadsSession,
-            totalCookieCount = igPairs.size + threadsComPairs.size + threadsNetPairs.size,
+            hasFacebookSession = hasFbSession,
+            totalCookieCount = igPairs.size + threadsComPairs.size + threadsNetPairs.size + fbPairs.size + mFbPairs.size,
             lastUpdatedAt = null
         )
     }
@@ -67,32 +74,43 @@ class CookieStore(private val context: Context) {
         val targetDomains = listOf(
             "https://www.instagram.com" to ".instagram.com",
             "https://www.threads.net" to ".threads.net",
-            "https://www.threads.com" to ".threads.com"
+            "https://www.threads.com" to ".threads.com",
+            "https://www.facebook.com" to ".facebook.com",
+            "https://m.facebook.com" to ".facebook.com"
         )
 
         val lines = mutableListOf("# Netscape HTTP Cookie File")
         var cookieCount = 0
         var hasIgSession = false
         var hasThreadsSession = false
+        var hasFbCUser = false
+        var hasFbXs = false
+        val seenEntries = mutableSetOf<String>()
 
         for ((url, domain) in targetDomains) {
             val pairs = parseCookieHeader(cookieManager.getCookie(url))
             pairs.forEach { (name, value) ->
-                if (name.isNotEmpty() && value.isNotEmpty()) {
+                if (name.isNotEmpty() && value.isNotEmpty() && seenEntries.add("$domain|$name")) {
                     lines.add("$domain\tTRUE\t/\tTRUE\t0\t$name\t$value")
                     cookieCount++
                     if (name == "sessionid") {
                         if (domain.contains("instagram")) hasIgSession = true
                         if (domain.contains("threads")) hasThreadsSession = true
                     }
+                    if (domain.contains("facebook")) {
+                        if (name == "c_user") hasFbCUser = true
+                        if (name == "xs") hasFbXs = true
+                    }
                 }
             }
         }
+        val hasFbSession = hasFbCUser && hasFbXs
 
-        if (cookieCount == 0 || (!hasIgSession && !hasThreadsSession)) {
+        if (cookieCount == 0 || (!hasIgSession && !hasThreadsSession && !hasFbSession)) {
             return@withContext CookieStatus(
                 hasInstagramSession = hasIgSession,
                 hasThreadsSession = hasThreadsSession,
+                hasFacebookSession = hasFbSession,
                 totalCookieCount = cookieCount,
                 lastUpdatedAt = null
             )
@@ -103,6 +121,7 @@ class CookieStore(private val context: Context) {
         val status = CookieStatus(
             hasInstagramSession = hasIgSession,
             hasThreadsSession = hasThreadsSession,
+            hasFacebookSession = hasFbSession,
             totalCookieCount = cookieCount,
             lastUpdatedAt = System.currentTimeMillis()
         )
@@ -173,6 +192,8 @@ class CookieStore(private val context: Context) {
         var count = 0
         var hasIg = false
         var hasThreads = false
+        var hasFbCUser = false
+        var hasFbXs = false
         text.lineSequence()
             .filter { it.isNotBlank() && !it.startsWith("#") }
             .forEach { line ->
@@ -182,15 +203,22 @@ class CookieStore(private val context: Context) {
                     val domain = parts[0].lowercase()
                     val name = parts[5].trim()
                     val value = parts[6].trim()
-                    if (name == "sessionid" && value.isNotEmpty()) {
-                        if (domain.contains("instagram")) hasIg = true
-                        if (domain.contains("threads")) hasThreads = true
+                    if (value.isNotEmpty()) {
+                        if (name == "sessionid") {
+                            if (domain.contains("instagram")) hasIg = true
+                            if (domain.contains("threads")) hasThreads = true
+                        }
+                        if (domain.contains("facebook")) {
+                            if (name == "c_user") hasFbCUser = true
+                            if (name == "xs") hasFbXs = true
+                        }
                     }
                 }
             }
         return CookieStatus(
             hasInstagramSession = hasIg,
             hasThreadsSession = hasThreads,
+            hasFacebookSession = hasFbCUser && hasFbXs,
             totalCookieCount = count,
             lastUpdatedAt = encryptedFile.lastModified().takeIf { it > 0L }
         )

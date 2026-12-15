@@ -152,9 +152,9 @@ fun SettingsScreen(
         }
 
         item {
-            SettingsCard(title = "Instagram / Threads 選配 Cookie") {
+            SettingsCard(title = "Facebook / IG / Threads 選配 Cookie") {
                 Text(
-                    text = "預設全程免登入。僅當 IG 或 Threads 觸發未登入限流時啟用；Cookie 透過 Android Keystore 加密存於本機，不會上傳外部伺服器。",
+                    text = "預設全程免登入。僅當 FB、IG 或 Threads 觸發未登入限制或需存取限友內容時啟用；Cookie 透過 Android Keystore 加密存於本機。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -177,6 +177,10 @@ fun SettingsScreen(
                         SessionStatusRow(
                             label = "Threads 登入憑證",
                             connected = cookieStatus.hasThreadsSession
+                        )
+                        SessionStatusRow(
+                            label = "Facebook 登入憑證",
+                            connected = cookieStatus.hasFacebookSession
                         )
                         if (cookieStatus.totalCookieCount > 0) {
                             val timeText = cookieStatus.lastUpdatedAt?.let {
@@ -201,7 +205,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "解析 IG / Threads 時帶入本機 Cookie",
+                        text = "解析 FB / IG / Threads 時帶入本機 Cookie",
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f)
                     )

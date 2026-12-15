@@ -4,6 +4,7 @@ import java.net.URI
 
 enum class Platform(val displayName: String) {
     YOUTUBE("YouTube"),
+    FACEBOOK("Facebook"),
     INSTAGRAM("Instagram"),
     THREADS("Threads"),
     OTHER("其他")
@@ -112,6 +113,7 @@ object UrlParser {
         val host = runCatching { URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
         return when {
             host.contains("youtube.com") || host.contains("youtu.be") -> Platform.YOUTUBE
+            host.contains("facebook.com") || host.contains("fb.watch") || host.contains("fb.com") -> Platform.FACEBOOK
             host.contains("instagram.com") || host.contains("instagr.am") -> Platform.INSTAGRAM
             host.contains("threads.net") || host.contains("threads.com") -> Platform.THREADS
             else -> Platform.OTHER
@@ -120,7 +122,10 @@ object UrlParser {
 
     fun isSupportedUrl(url: String): Boolean {
         val platform = detectPlatform(url)
-        return platform == Platform.YOUTUBE || platform == Platform.INSTAGRAM || platform == Platform.THREADS
+        return platform == Platform.YOUTUBE ||
+            platform == Platform.FACEBOOK ||
+            platform == Platform.INSTAGRAM ||
+            platform == Platform.THREADS
     }
 
     fun isInstagramReel(url: String): Boolean {

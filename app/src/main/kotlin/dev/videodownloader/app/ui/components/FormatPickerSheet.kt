@@ -169,7 +169,7 @@ fun FormatPickerSheet(
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(
-                                    text = "提示：Instagram 或 Threads 需要登入 Cookie 才能讀取此貼文。",
+                                    text = "提示：Facebook、Instagram 或 Threads 需要登入 Cookie 才能讀取此貼文。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )

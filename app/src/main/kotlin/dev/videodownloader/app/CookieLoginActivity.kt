@@ -76,6 +76,7 @@ class CookieLoginActivity : ComponentActivity() {
                                 val platforms = buildList {
                                     if (saved.hasInstagramSession) add("Instagram")
                                     if (saved.hasThreadsSession) add("Threads")
+                                    if (saved.hasFacebookSession) add("Facebook")
                                 }.joinToString("、")
                                 Toast.makeText(
                                     this@CookieLoginActivity,
@@ -181,6 +182,17 @@ private fun CookieLoginScreen(
                     },
                     label = { Text("Threads") }
                 )
+                FilterChip(
+                    selected = selectedPlatform == "facebook",
+                    onClick = {
+                        selectedPlatform = "facebook"
+                        loadErrorText = null
+                        val url = "https://m.facebook.com/login/"
+                        currentUrlText = url
+                        webViewRef?.loadUrl(url)
+                    },
+                    label = { Text("Facebook") }
+                )
             }
 
             // Live session detection banner
@@ -220,6 +232,7 @@ private fun CookieLoginScreen(
                             val detected = buildList {
                                 if (liveStatus.hasInstagramSession) add("Instagram")
                                 if (liveStatus.hasThreadsSession) add("Threads")
+                                if (liveStatus.hasFacebookSession) add("Facebook")
                             }.joinToString("、")
                             "已偵測到 $detected 登入憑證，請點右上角「儲存 Cookie」"
                         } else {

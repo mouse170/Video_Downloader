@@ -23,6 +23,7 @@ class ExtractorEngine(
     private val cookieStore: CookieStore
 ) {
     private val metaExtractor = ThreadsExtractor(cookieStore)
+    private val facebookExtractor = FacebookExtractor(cookieStore)
     private val initMutex = Mutex()
     @Volatile
     private var initialized = false
@@ -62,6 +63,14 @@ class ExtractorEngine(
             return@withContext metaExtractor.probe(url, useCookies)
         }
 
+        // Facebook explicit photo/album links: probe with native FacebookExtractor first
+        if (platform == Platform.FACEBOOK && FacebookExtractor.isLikelyPhotoPostUrl(url)) {
+            val fbPhotoProbe = runCatching { facebookExtractor.probe(url, useCookies) }
+            if (fbPhotoProbe.isSuccess) {
+                return@withContext fbPhotoProbe.getOrThrow()
+            }
+        }
+
         // Instagram Reels: try native video-only Meta extractor first; fall back to yt-dlp video extractor only if needed
         if (platform == Platform.INSTAGRAM && isIgReel) {
             val metaReelProbe = runCatching { metaExtractor.probe(url, useCookies) }
@@ -78,7 +87,7 @@ class ExtractorEngine(
                 if (platform == Platform.YOUTUBE) {
                     addOption("--no-playlist")
                 }
-                if (cookieFile != null && platform == Platform.INSTAGRAM) {
+                if (cookieFile != null && (platform == Platform.INSTAGRAM || platform == Platform.FACEBOOK)) {
                     addOption("--cookies", cookieFile.absolutePath)
                 }
             }
@@ -124,6 +133,15 @@ class ExtractorEngine(
             return@withContext ytdlpResult.getOrThrow()
         }
 
+        if (platform == Platform.FACEBOOK) {
+            val fbFallback = runCatching { facebookExtractor.probe(url, useCookies) }
+            if (fbFallback.isSuccess) {
+                return@withContext fbFallback.getOrThrow()
+            }
+            throw fbFallback.exceptionOrNull()
+                ?: IllegalStateException("無法解析此 Facebook 影片或照片，若為限友或私密內容請登入 Facebook Cookie 後重試。")
+        }
+
         if (platform == Platform.INSTAGRAM) {
             throw IllegalStateException("無法解析此 Instagram Reels 影片，請確認該 Reels 為公開或於設定頁登入 Instagram Cookie 後重試（login required）。")
         }
@@ -152,6 +170,23 @@ class ExtractorEngine(
         ) {
             val resolved = metaExtractor.resolvePost(task.sourceUrl, useCookies)
             return@withContext metaExtractor.downloadMedia(
+                taskId = task.id,
+                resolved = resolved,
+                outputDir = outputDir,
+                filterFormatId = task.selectedFormatId,
+                onProgress = onProgress
+            )
+        }
+
+        if (task.platform == Platform.FACEBOOK &&
+            (FacebookExtractor.isLikelyPhotoPostUrl(task.sourceUrl) ||
+                task.mediaCategory == MediaCategory.PHOTO ||
+                task.mediaCategory == MediaCategory.MIXED ||
+                task.selectedFormatId == FacebookExtractor.FORMAT_FB_NATIVE ||
+                task.selectedFormatId?.startsWith(ThreadsExtractor.FORMAT_INDICES_PREFIX) == true)
+        ) {
+            val resolved = facebookExtractor.resolvePost(task.sourceUrl, useCookies)
+            return@withContext facebookExtractor.downloadMedia(
                 taskId = task.id,
                 resolved = resolved,
                 outputDir = outputDir,
@@ -189,7 +224,7 @@ class ExtractorEngine(
                     addOption("--no-playlist")
                 }
 
-                if (cookieFile != null && task.platform == Platform.INSTAGRAM) {
+                if (cookieFile != null && (task.platform == Platform.INSTAGRAM || task.platform == Platform.FACEBOOK)) {
                     addOption("--cookies", cookieFile.absolutePath)
                 }
 
@@ -228,6 +263,25 @@ class ExtractorEngine(
             return@withContext ytdlpAttempt.getOrThrow()
         }
 
+        if (task.platform == Platform.FACEBOOK) {
+            val fbAttempt = runCatching {
+                val resolved = facebookExtractor.resolvePost(task.sourceUrl, useCookies)
+                facebookExtractor.downloadMedia(
+                    taskId = task.id,
+                    resolved = resolved,
+                    outputDir = outputDir,
+                    filterFormatId = task.selectedFormatId,
+                    onProgress = onProgress
+                )
+            }
+            if (fbAttempt.isSuccess && fbAttempt.getOrDefault(emptyList()).isNotEmpty()) {
+                return@withContext fbAttempt.getOrThrow()
+            }
+            throw fbAttempt.exceptionOrNull()
+                ?: ytdlpAttempt.exceptionOrNull()
+                ?: IllegalStateException("無法下載此 Facebook 影片或照片。")
+        }
+
         // If Instagram post is photo-only or yt-dlp failed to find a video, fall back to Meta media extractor
         if (task.platform == Platform.INSTAGRAM) {
             val fallback = runCatching {
@@ -249,9 +303,10 @@ class ExtractorEngine(
     }
 
     fun cancelProcess(taskId: String): Boolean {
-        val canceledHttp = metaExtractor.cancel(taskId)
+        val canceledMeta = metaExtractor.cancel(taskId)
+        val canceledFb = facebookExtractor.cancel(taskId)
         val canceledYtdlp = runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }.getOrDefault(false)
-        return canceledHttp || canceledYtdlp
+        return canceledMeta || canceledFb || canceledYtdlp
     }
 
     fun isLikelyCookieOrRateLimitError(message: String?): Boolean {
