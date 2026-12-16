@@ -15,11 +15,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -27,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -123,6 +126,18 @@ private fun MainAppScaffold(
         )
     }
 
+    LaunchedEffect(appUpdateState) {
+        when (val state = appUpdateState) {
+            is AppUpdateUiState.UpToDate -> {
+                Toast.makeText(context, "目前已是最新版本 (v${state.currentVersion})", Toast.LENGTH_SHORT).show()
+            }
+            is AppUpdateUiState.Error -> {
+                Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
+            }
+            else -> Unit
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -134,6 +149,22 @@ private fun MainAppScaffold(
                             else -> "設定"
                         }
                     )
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.reopenOrCheckAppUpdate() }) {
+                        BadgedBox(
+                            badge = {
+                                if (appUpdateState is AppUpdateUiState.Available) {
+                                    Badge()
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "檢查 App 更新"
+                            )
+                        }
+                    }
                 }
             )
         },

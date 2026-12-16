@@ -298,6 +298,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun reopenOrCheckAppUpdate() {
+        val current = _appUpdateState.value
+        if (current is AppUpdateUiState.Available) {
+            _appUpdateState.value = current.copy(showDialog = true)
+        } else {
+            checkForAppUpdate(silent = false)
+        }
+    }
+
     fun downloadAndInstallAppUpdate(
         release: GitHubReleaseInfo,
         onLaunchIntent: (Intent) -> Unit,

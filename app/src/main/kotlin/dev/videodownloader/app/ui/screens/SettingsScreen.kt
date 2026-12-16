@@ -19,12 +19,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -84,6 +84,121 @@ fun SettingsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            SettingsCard(title = "App 版本與 GitHub 更新") {
+                Text(
+                    text = "目前版本：v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = "更新來源：github.com/${AppUpdateManager.REPO_SLUG}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                when (appUpdateState) {
+                    AppUpdateUiState.Checking -> {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "正在向 GitHub Releases 檢查最新版本...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    is AppUpdateUiState.Downloading -> {
+                        LinearProgressIndicator(
+                            progress = { appUpdateState.progress },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "正在下載 ${appUpdateState.release.apkName} (${(appUpdateState.progress * 100).toInt()}%)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    is AppUpdateUiState.Available -> {
+                        Text(
+                            text = "發現新版本：${appUpdateState.release.tagName}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (appUpdateState.release.releaseNotes.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = appUpdateState.release.releaseNotes,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = { onDownloadAppUpdate(appUpdateState.release) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("下載並安裝 ${appUpdateState.release.tagName}")
+                        }
+                    }
+
+                    is AppUpdateUiState.UpToDate -> {
+                        Text(
+                            text = "目前已是最新版本（v${appUpdateState.currentVersion}）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    is AppUpdateUiState.Error -> {
+                        Text(
+                            text = appUpdateState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    AppUpdateUiState.Idle -> Unit
+                }
+
+                if (appUpdateState !is AppUpdateUiState.Checking &&
+                    appUpdateState !is AppUpdateUiState.Downloading
+                ) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onCheckAppUpdate,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("檢查 GitHub 更新")
+                        }
+                        TextButton(
+                            onClick = {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/${AppUpdateManager.REPO_SLUG}/releases")
+                                )
+                                runCatching { context.startActivity(intent) }
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Releases")
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             SettingsCard(title = "下載預設規格") {
                 Text(
@@ -254,121 +369,6 @@ fun SettingsScreen(
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("一鍵清除")
-                    }
-                }
-            }
-        }
-
-        item {
-            SettingsCard(title = "App 版本與 GitHub 更新") {
-                Text(
-                    text = "目前版本：v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "更新來源：github.com/${AppUpdateManager.REPO_SLUG}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                when (appUpdateState) {
-                    AppUpdateUiState.Checking -> {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "正在向 GitHub Releases 檢查最新版本...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    is AppUpdateUiState.Downloading -> {
-                        LinearProgressIndicator(
-                            progress = { appUpdateState.progress },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "正在下載 ${appUpdateState.release.apkName} (${(appUpdateState.progress * 100).toInt()}%)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    is AppUpdateUiState.Available -> {
-                        Text(
-                            text = "發現新版本：${appUpdateState.release.tagName}",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        if (appUpdateState.release.releaseNotes.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = appUpdateState.release.releaseNotes,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = { onDownloadAppUpdate(appUpdateState.release) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.Download, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("下載並安裝 ${appUpdateState.release.tagName}")
-                        }
-                    }
-
-                    is AppUpdateUiState.UpToDate -> {
-                        Text(
-                            text = "目前已是最新版本（v${appUpdateState.currentVersion}）",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    is AppUpdateUiState.Error -> {
-                        Text(
-                            text = appUpdateState.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-
-                    AppUpdateUiState.Idle -> Unit
-                }
-
-                if (appUpdateState !is AppUpdateUiState.Checking &&
-                    appUpdateState !is AppUpdateUiState.Downloading
-                ) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onCheckAppUpdate,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("檢查 GitHub 更新")
-                        }
-                        TextButton(
-                            onClick = {
-                                val intent = Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://github.com/${AppUpdateManager.REPO_SLUG}/releases")
-                                )
-                                runCatching { context.startActivity(intent) }
-                            }
-                        ) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Releases")
-                        }
                     }
                 }
             }
