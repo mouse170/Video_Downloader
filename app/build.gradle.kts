@@ -12,8 +12,8 @@ android {
         applicationId = "dev.videodownloader.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.1.5.0"
+        versionCode = 6
+        versionName = "0.1.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
