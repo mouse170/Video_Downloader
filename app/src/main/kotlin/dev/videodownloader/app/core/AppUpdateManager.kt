@@ -46,6 +46,7 @@ class AppUpdateManager(private val context: Context) {
         val request = Request.Builder()
             .url(LATEST_RELEASE_API)
             .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "VideoDownloader/${BuildConfig.VERSION_NAME}")
             .build()
 
@@ -54,6 +55,11 @@ class AppUpdateManager(private val context: Context) {
                 if (response.code == 404) {
                     return@withContext AppUpdateCheckResult.Error(
                         "GitHub 倉庫尚未建立任何 Release 版本。"
+                    )
+                }
+                if (response.code == 403) {
+                    return@withContext AppUpdateCheckResult.Error(
+                        "GitHub API 請求次數已達上限，請稍後再試或直接前往 Releases 頁面下載。"
                     )
                 }
                 if (!response.isSuccessful) {
@@ -76,20 +82,38 @@ class AppUpdateManager(private val context: Context) {
         }
     }
 
+    fun getCachedApk(release: GitHubReleaseInfo): File? {
+        val updatesDir = File(context.cacheDir, "updates")
+        val target = File(updatesDir, safeApkFileName(release.apkName))
+        if (!target.exists() || target.length() <= 0L) return null
+        if (release.apkSizeBytes > 0L && target.length() != release.apkSizeBytes) return null
+        return target
+    }
+
+    private fun safeApkFileName(rawName: String): String {
+        return FileNameSanitizer.sanitize(
+            rawName.removeSuffix(".apk"),
+            maxBaseLength = 40
+        ) + ".apk"
+    }
+
     suspend fun downloadApk(
         release: GitHubReleaseInfo,
         onProgress: (Float) -> Unit
     ): File = withContext(Dispatchers.IO) {
+        getCachedApk(release)?.let { cached ->
+            onProgress(1f)
+            return@withContext cached
+        }
+
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         updatesDir.listFiles()?.forEach { oldFile ->
             if (oldFile.isFile) oldFile.delete()
         }
 
-        val safeName = FileNameSanitizer.sanitize(
-            release.apkName.removeSuffix(".apk"),
-            maxBaseLength = 40
-        ) + ".apk"
-        val outFile = File(updatesDir, safeName)
+        val fileName = safeApkFileName(release.apkName)
+        val outFile = File(updatesDir, fileName)
+        val partFile = File(updatesDir, "$fileName.part")
 
         val request = Request.Builder()
             .url(release.apkDownloadUrl)
@@ -97,37 +121,48 @@ class AppUpdateManager(private val context: Context) {
             .header("User-Agent", "VideoDownloader/${BuildConfig.VERSION_NAME}")
             .build()
 
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("下載更新檔失敗（HTTP ${response.code}）")
-            }
-            val body = response.body ?: throw IOException("GitHub APK 回傳內容為空")
-            val totalLength = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes
-            val buffer = ByteArray(32 * 1024)
-            var downloaded = 0L
-            var lastEmitMs = 0L
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("下載更新檔失敗（HTTP ${response.code}）")
+                }
+                val body = response.body ?: throw IOException("GitHub APK 回傳內容為空")
+                val totalLength = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes
+                val buffer = ByteArray(32 * 1024)
+                var downloaded = 0L
+                var lastEmitMs = 0L
 
-            body.byteStream().use { input ->
-                outFile.outputStream().use { output ->
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        downloaded += read
+                body.byteStream().use { input ->
+                    partFile.outputStream().use { output ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
 
-                        val now = System.currentTimeMillis()
-                        if (totalLength > 0L && (now - lastEmitMs >= 150L || downloaded >= totalLength)) {
-                            lastEmitMs = now
-                            onProgress((downloaded.toFloat() / totalLength.toFloat()).coerceIn(0f, 1f))
+                            val now = System.currentTimeMillis()
+                            if (totalLength > 0L && (now - lastEmitMs >= 150L || downloaded >= totalLength)) {
+                                lastEmitMs = now
+                                onProgress((downloaded.toFloat() / totalLength.toFloat()).coerceIn(0f, 1f))
+                            }
                         }
                     }
                 }
             }
+
+            if (!partFile.exists() || partFile.length() <= 0L) {
+                throw IOException("下載完成的 APK 檔案無效。")
+            }
+            if (outFile.exists()) outFile.delete()
+            if (!partFile.renameTo(outFile)) {
+                partFile.copyTo(outFile, overwrite = true)
+                partFile.delete()
+            }
+        } catch (e: Exception) {
+            partFile.delete()
+            throw e
         }
 
-        if (!outFile.exists() || outFile.length() <= 0L) {
-            throw IOException("下載完成的 APK 檔案無效。")
-        }
         onProgress(1f)
         outFile
     }

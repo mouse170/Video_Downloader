@@ -38,6 +38,11 @@ sealed interface AppUpdateUiState {
     data class UpToDate(val currentVersion: String) : AppUpdateUiState
     data class Available(val release: GitHubReleaseInfo, val showDialog: Boolean = true) : AppUpdateUiState
     data class Downloading(val release: GitHubReleaseInfo, val progress: Float) : AppUpdateUiState
+    data class ReadyToInstall(
+        val release: GitHubReleaseInfo,
+        val apkFile: java.io.File,
+        val showDialog: Boolean = true
+    ) : AppUpdateUiState
     data class Error(val message: String) : AppUpdateUiState
 }
 
@@ -292,18 +297,46 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun dismissUpdateDialog() {
-        val current = _appUpdateState.value
-        if (current is AppUpdateUiState.Available) {
-            _appUpdateState.value = current.copy(showDialog = false)
+        when (val current = _appUpdateState.value) {
+            is AppUpdateUiState.Available -> {
+                _appUpdateState.value = current.copy(showDialog = false)
+            }
+            is AppUpdateUiState.ReadyToInstall -> {
+                _appUpdateState.value = current.copy(showDialog = false)
+            }
+            else -> Unit
         }
     }
 
     fun reopenOrCheckAppUpdate() {
-        val current = _appUpdateState.value
-        if (current is AppUpdateUiState.Available) {
-            _appUpdateState.value = current.copy(showDialog = true)
+        when (val current = _appUpdateState.value) {
+            is AppUpdateUiState.Available -> {
+                _appUpdateState.value = current.copy(showDialog = true)
+            }
+            is AppUpdateUiState.ReadyToInstall -> {
+                _appUpdateState.value = current.copy(showDialog = true)
+            }
+            is AppUpdateUiState.Checking, is AppUpdateUiState.Downloading -> Unit
+            else -> checkForAppUpdate(silent = false)
+        }
+    }
+
+    fun installReadyApk(
+        release: GitHubReleaseInfo,
+        apkFile: java.io.File,
+        onLaunchIntent: (Intent) -> Unit,
+        onNeedsInstallPermission: (Intent) -> Unit
+    ) {
+        if (!apkFile.exists() || apkFile.length() <= 0L) {
+            downloadAndInstallAppUpdate(release, onLaunchIntent, onNeedsInstallPermission)
+            return
+        }
+        if (!container.appUpdateManager.canRequestPackageInstalls()) {
+            _appUpdateState.value = AppUpdateUiState.ReadyToInstall(release, apkFile, showDialog = false)
+            onNeedsInstallPermission(container.appUpdateManager.buildUnknownSourcesSettingsIntent())
         } else {
-            checkForAppUpdate(silent = false)
+            _appUpdateState.value = AppUpdateUiState.ReadyToInstall(release, apkFile, showDialog = false)
+            onLaunchIntent(container.appUpdateManager.buildInstallIntent(apkFile))
         }
     }
 
@@ -313,6 +346,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         onNeedsInstallPermission: (Intent) -> Unit
     ) {
         if (_appUpdateState.value is AppUpdateUiState.Downloading) return
+
+        // If APK is already downloaded and valid, skip straight to install
+        container.appUpdateManager.getCachedApk(release)?.let { cachedApk ->
+            installReadyApk(release, cachedApk, onLaunchIntent, onNeedsInstallPermission)
+            return
+        }
+
         _appUpdateState.value = AppUpdateUiState.Downloading(release, 0f)
 
         viewModelScope.launch {
@@ -321,12 +361,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     _appUpdateState.value = AppUpdateUiState.Downloading(release, progress)
                 }
             }.onSuccess { apkFile ->
-                _appUpdateState.value = AppUpdateUiState.Available(release, showDialog = false)
-                if (!container.appUpdateManager.canRequestPackageInstalls()) {
-                    onNeedsInstallPermission(container.appUpdateManager.buildUnknownSourcesSettingsIntent())
-                } else {
-                    onLaunchIntent(container.appUpdateManager.buildInstallIntent(apkFile))
-                }
+                installReadyApk(release, apkFile, onLaunchIntent, onNeedsInstallPermission)
             }.onFailure { err ->
                 _appUpdateState.value = AppUpdateUiState.Error(err.message ?: "更新檔下載失敗")
             }

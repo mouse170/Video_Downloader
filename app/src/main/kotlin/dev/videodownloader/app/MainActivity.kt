@@ -10,7 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
@@ -19,15 +24,19 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -152,17 +161,28 @@ private fun MainAppScaffold(
                 },
                 actions = {
                     IconButton(onClick = { viewModel.reopenOrCheckAppUpdate() }) {
-                        BadgedBox(
-                            badge = {
-                                if (appUpdateState is AppUpdateUiState.Available) {
-                                    Badge()
-                                }
-                            }
+                        if (appUpdateState is AppUpdateUiState.Checking ||
+                            appUpdateState is AppUpdateUiState.Downloading
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = "檢查 App 更新"
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
                             )
+                        } else {
+                            BadgedBox(
+                                badge = {
+                                    if (appUpdateState is AppUpdateUiState.Available ||
+                                        appUpdateState is AppUpdateUiState.ReadyToInstall
+                                    ) {
+                                        Badge()
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = "檢查 App 更新"
+                                )
+                            }
                         }
                     }
                 }
@@ -277,6 +297,52 @@ private fun MainAppScaffold(
                     }
                 ) {
                     Text("立即更新")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissUpdateDialog) {
+                    Text("稍後")
+                }
+            }
+        )
+    }
+
+    val downloadingUpdate = appUpdateState as? AppUpdateUiState.Downloading
+    if (downloadingUpdate != null) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("正在下載更新 ${downloadingUpdate.release.tagName}") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    LinearProgressIndicator(
+                        progress = { downloadingUpdate.progress },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "${downloadingUpdate.release.apkName}（${(downloadingUpdate.progress * 100).toInt()}%）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
+    val readyUpdate = appUpdateState as? AppUpdateUiState.ReadyToInstall
+    if (readyUpdate != null && readyUpdate.showDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissUpdateDialog,
+            title = { Text("更新檔已下載完成 ${readyUpdate.release.tagName}") },
+            text = {
+                Text("${readyUpdate.release.apkName} 已準備就緒，是否立即開啟安裝程式？")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { launchApkUpdate(readyUpdate.release) }
+                ) {
+                    Text("立即安裝")
                 }
             },
             dismissButton = {

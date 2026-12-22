@@ -146,6 +146,29 @@ fun SettingsScreen(
                         }
                     }
 
+                    is AppUpdateUiState.ReadyToInstall -> {
+                        Text(
+                            text = "已下載完成：${appUpdateState.release.tagName}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "APK 已準備就緒，點選下方按鈕即可直接安裝。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = { onDownloadAppUpdate(appUpdateState.release) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("立即安裝 ${appUpdateState.release.tagName}")
+                        }
+                    }
+
                     is AppUpdateUiState.UpToDate -> {
                         Text(
                             text = "目前已是最新版本（v${appUpdateState.currentVersion}）",
