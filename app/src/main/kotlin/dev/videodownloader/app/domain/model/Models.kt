@@ -131,6 +131,6 @@ object UrlParser {
     fun isInstagramReel(url: String): Boolean {
         if (detectPlatform(url) != Platform.INSTAGRAM) return false
         val path = runCatching { URI(url).path?.lowercase().orEmpty() }.getOrDefault(url.lowercase())
-        return path.contains("/reel/") || path.contains("/reels/")
+        return path.contains("/reel/") || path.contains("/reels/") || path.contains("/tv/")
     }
 }

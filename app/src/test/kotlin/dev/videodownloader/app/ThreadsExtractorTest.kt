@@ -217,4 +217,61 @@ class ThreadsExtractorTest {
         )
         org.junit.Assert.assertTrue(ThreadsExtractor.instagramShortcodeToMediaId("DgfHuhxzeZj") > 0L)
     }
+
+    @Test
+    fun instagramShortcodeToMediaIdString_handlesLargeShortcodeWithoutOverflow() {
+        val highCode = "IAAAAAAAAAA"
+        val idStr = ThreadsExtractor.instagramShortcodeToMediaIdString(highCode)
+        assertNotNull(idStr)
+        // 8 * 64^10 = 9223372036854775808 (exceeds Long.MAX_VALUE by 1)
+        assertEquals("9223372036854775808", idStr)
+    }
+
+    @Test
+    fun extractNextParamUrl_rescuesCanonicalReelFromLoginRedirect() {
+        val loginUrl = "https://www.instagram.com/accounts/login/?next=%2Freel%2FC9AbCdEf123%2F%3Figsh%3Dxyz"
+        assertEquals(
+            "https://www.instagram.com/reel/C9AbCdEf123",
+            ThreadsExtractor.extractNextParamUrl(loginUrl)
+        )
+    }
+
+    @Test
+    fun extractBalancedJsonObjectAfterKey_handlesNestedGqlDataWithoutHasPublicStory() {
+        val html = """<script>var data = {"gql_data": {"shortcode_media": {"is_video": true, "video_url": "https://cdn.example.com/v.mp4", "display_url": "https://cdn.example.com/t.jpg"}}, "other": "value"};</script>"""
+        val extracted = ThreadsExtractor.extractBalancedJsonObjectAfterKey(html, "\"gql_data\"")
+        assertNotNull(extracted)
+        val parsed = ThreadsExtractor.parseInstagramApiJson(extracted!!, "https://www.instagram.com/reel/Test1/")
+        assertNotNull(parsed)
+        assertEquals(listOf("https://cdn.example.com/v.mp4"), parsed!!.mediaItems.map { it.url })
+    }
+
+    @Test
+    fun parseInstagramApiJson_picksHighestResolutionDisplayResource() {
+        val gqlJson = """
+            {
+              "data": {
+                "xdt_shortcode_media": {
+                  "is_video": false,
+                  "display_url": "https://cdn.example.com/fallback.jpg",
+                  "display_resources": [
+                    {"src": "https://cdn.example.com/640.jpg", "config_width": 640, "config_height": 640},
+                    {"src": "https://cdn.example.com/1440.jpg", "config_width": 1440, "config_height": 1440},
+                    {"src": "https://cdn.example.com/1080.jpg", "config_width": 1080, "config_height": 1080}
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed = ThreadsExtractor.parseInstagramApiJson(gqlJson, "https://www.instagram.com/p/ResTest/")
+        assertNotNull(parsed)
+        assertEquals(listOf("https://cdn.example.com/1440.jpg"), parsed!!.mediaItems.map { it.url })
+    }
+
+    @Test
+    fun instagramTvUrl_recognizedAsReelAndExtractsShortcode() {
+        val tvUrl = "https://www.instagram.com/tv/C8TvVideo99/"
+        org.junit.Assert.assertTrue(dev.videodownloader.app.domain.model.UrlParser.isInstagramReel(tvUrl))
+        assertEquals("C8TvVideo99", ThreadsExtractor.extractShortcode(tvUrl))
+    }
 }

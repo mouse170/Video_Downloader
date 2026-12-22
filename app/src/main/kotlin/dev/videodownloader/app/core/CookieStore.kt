@@ -152,10 +152,14 @@ class CookieStore(private val context: Context) {
             .forEach { line ->
                 val parts = line.split('\t')
                 if (parts.size >= 7) {
-                    val domain = parts[0].lowercase()
+                    val domain = parts[0].lowercase().trimStart('.')
                     val name = parts[5].trim()
                     val value = parts[6].trim()
-                    if (name.isNotEmpty() && targetDomains.any { domain.contains(it.lowercase()) }) {
+                    val matchesDomain = targetDomains.any { rawTarget ->
+                        val target = rawTarget.lowercase().trimStart('.')
+                        domain == target || domain.endsWith(".$target")
+                    }
+                    if (name.isNotEmpty() && value.isNotEmpty() && matchesDomain) {
                         pairs[name] = value
                     }
                 }

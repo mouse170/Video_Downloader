@@ -72,11 +72,13 @@ class ExtractorEngine(
         }
 
         // Instagram Reels: try native video-only Meta extractor first; fall back to yt-dlp video extractor only if needed
+        var metaReelError: Throwable? = null
         if (platform == Platform.INSTAGRAM && isIgReel) {
             val metaReelProbe = runCatching { metaExtractor.probe(url, useCookies) }
             if (metaReelProbe.isSuccess) {
                 return@withContext metaReelProbe.getOrThrow()
             }
+            metaReelError = metaReelProbe.exceptionOrNull()
         }
 
         ensureInitialized()
@@ -143,7 +145,10 @@ class ExtractorEngine(
         }
 
         if (platform == Platform.INSTAGRAM) {
-            throw IllegalStateException("無法解析此 Instagram Reels 影片，請確認該 Reels 為公開或於設定頁登入 Instagram Cookie 後重試（login required）。")
+            val detail = metaReelError?.message?.takeIf { it.isNotBlank() }
+                ?: ytdlpResult.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+            val suffix = if (detail != null) "\n原因：$detail" else ""
+            throw IllegalStateException("無法解析此 Instagram Reels 影片，請確認該 Reels 為公開或於設定頁登入 Instagram Cookie 後重試（login required）。$suffix")
         }
 
         throw ytdlpResult.exceptionOrNull()!!
@@ -196,13 +201,16 @@ class ExtractorEngine(
         }
 
         // Instagram Reels: try native video-only Meta extractor first before yt-dlp fallback
+        var nativeMetaAttempted = false
         if (task.platform == Platform.INSTAGRAM && isIgReel) {
+            nativeMetaAttempted = true
             val nativeAttempt = runCatching {
                 val resolved = metaExtractor.resolvePost(task.sourceUrl, useCookies)
                 metaExtractor.downloadMedia(
                     taskId = task.id,
                     resolved = resolved,
                     outputDir = outputDir,
+                    filterFormatId = task.selectedFormatId,
                     onProgress = onProgress
                 )
             }
@@ -282,14 +290,15 @@ class ExtractorEngine(
                 ?: IllegalStateException("無法下載此 Facebook 影片或照片。")
         }
 
-        // If Instagram post is photo-only or yt-dlp failed to find a video, fall back to Meta media extractor
-        if (task.platform == Platform.INSTAGRAM) {
+        // If Instagram post is photo-only or yt-dlp failed to find a video (and native wasn't already tried), fall back to Meta media extractor
+        if (task.platform == Platform.INSTAGRAM && !nativeMetaAttempted) {
             val fallback = runCatching {
                 val resolved = metaExtractor.resolvePost(task.sourceUrl, useCookies)
                 metaExtractor.downloadMedia(
                     taskId = task.id,
                     resolved = resolved,
                     outputDir = outputDir,
+                    filterFormatId = task.selectedFormatId,
                     onProgress = onProgress
                 )
             }
@@ -312,6 +321,7 @@ class ExtractorEngine(
     fun isLikelyCookieOrRateLimitError(message: String?): Boolean {
         val lower = message?.lowercase().orEmpty()
         return lower.contains("login required") ||
+            lower.contains("checkpoint") ||
             lower.contains("rate-limit") ||
             lower.contains("rate limit") ||
             lower.contains("sign in") ||
